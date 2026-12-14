@@ -7,10 +7,12 @@ use App\Models\ClassSchedule;
 use App\Models\Semester;
 use App\Models\Student;
 use App\Models\Teacher;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Support\Collection;
 
 class ScheduleService
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
     /**
      * Format satu baris jadwal untuk tampilan frontend/API.
      *
@@ -57,6 +59,17 @@ class ScheduleService
 
         $activeYearId = $this->resolveActiveYearId($student->education_unit_id);
 
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->schedules()
+                ->filter(fn (ClassSchedule $s): bool => (int) $s->classroom_id === (int) $student->classroom_id
+                    && (bool) $s->is_active
+                    && ($activeYearId === null || (int) $s->academic_year_id === $activeYearId))
+                ->sortBy(fn (ClassSchedule $s): string => sprintf('%02d-%s', (int) $s->day_of_week, (string) $s->start_time))
+                ->map(fn (ClassSchedule $s): array => $this->formatItem($s))
+                ->values()
+                ->all();
+        }
+
         return ClassSchedule::query()
             ->with([
                 'educationUnit:id,code,name',
@@ -89,6 +102,17 @@ class ScheduleService
         }
 
         $activeYearId = $this->resolveActiveYearId($teacher->education_unit_id);
+
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->schedules()
+                ->filter(fn (ClassSchedule $s): bool => (int) $s->teacher_id === (int) $teacher->id
+                    && (bool) $s->is_active
+                    && ($activeYearId === null || (int) $s->academic_year_id === $activeYearId))
+                ->sortBy(fn (ClassSchedule $s): string => sprintf('%02d-%s', (int) $s->day_of_week, (string) $s->start_time))
+                ->map(fn (ClassSchedule $s): array => $this->formatItem($s))
+                ->values()
+                ->all();
+        }
 
         return ClassSchedule::query()
             ->with([
@@ -174,6 +198,10 @@ class ScheduleService
 
     private function resolveActiveYearId(?int $unitId): ?int
     {
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->activeAcademicYear()?->id;
+        }
+
         return AcademicYear::query()
             ->when(
                 $unitId !== null,

@@ -15,6 +15,7 @@ use App\Models\AttendanceSession;
 use App\Models\Classroom;
 use App\Models\Student;
 use App\Services\AcademicAttendanceService;
+use App\Services\MasterData\MdmRepository;
 use App\Support\AttendanceQueryBuilder;
 use App\Support\MasterDataScope;
 use Carbon\Carbon;
@@ -27,7 +28,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceController extends Controller
 {
-    public function __construct(private readonly AcademicAttendanceService $attendanceService) {}
+    public function __construct(
+        private readonly AcademicAttendanceService $attendanceService,
+        private readonly MdmRepository $mdmRepository
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -36,16 +40,30 @@ class AttendanceController extends Controller
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
         $isGuru = $user->hasRole(UserRole::GURU);
+        $isLive = $this->mdmRepository->isLiveMode();
 
-        $classroomsQuery = Classroom::query()
-            ->with('educationUnit:id,code,name')
-            ->orderBy('name');
+        if ($isLive) {
+            $classrooms = $this->mdmRepository->classrooms();
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classrooms = $classrooms->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+            } elseif ($isGuru) {
+                $assignedClassroomIds = $user->assignedClassroomIds();
+                $classrooms = $classrooms->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            }
+            $classrooms = $classrooms->sortBy('name')->values();
+        } else {
+            $classroomsQuery = Classroom::query()
+                ->with('educationUnit:id,code,name')
+                ->orderBy('name');
 
-        if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
-            $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($isGuru) {
-            $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
-            $classroomsQuery->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($isGuru) {
+                $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
+                $classroomsQuery->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            }
+
+            $classrooms = $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']);
         }
 
         $academicYears = $this->scopedAcademicYears($user, $isFoundationAdmin);
@@ -89,7 +107,7 @@ class AttendanceController extends Controller
             'attendances' => AttendanceQueryBuilder::build($request)->paginate(15)->withQueryString(),
             'studentGroups' => $studentGroups,
             'units' => $isFoundationAdmin ? MasterDataScope::accessibleUnits($user) : [],
-            'classrooms' => $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']),
+            'classrooms' => $classrooms,
             'academicYears' => $academicYears,
             'statusOptions' => $this->statusOptions(),
             'filters' => [
@@ -116,10 +134,20 @@ class AttendanceController extends Controller
         $user = $request->user();
         $isGuru = $user->hasRole(UserRole::GURU);
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $isLive = $this->mdmRepository->isLiveMode();
 
         $academicYears = $this->scopedAcademicYears($user, $isFoundationAdmin);
 
-        if ($isGuru) {
+        if ($isLive) {
+            $classrooms = $this->mdmRepository->classrooms()->where('is_active', true);
+            if ($isGuru) {
+                $assignedClassroomIds = $user->assignedClassroomIds();
+                $classrooms = $classrooms->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            } elseif (! $isFoundationAdmin) {
+                $classrooms = $classrooms->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+            }
+            $classrooms = $classrooms->sortBy('name')->values();
+        } elseif ($isGuru) {
             $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
             $classrooms = Classroom::query()
                 ->with('educationUnit:id,code,name')
@@ -156,7 +184,9 @@ class AttendanceController extends Controller
                 abort(403, 'Anda tidak memiliki hak akses untuk mengelola absensi kelas ini.');
             }
 
-            $selectedClassroom = Classroom::with('educationUnit:id,code,name')->findOrFail($selectedClassroomId);
+            $selectedClassroom = $isLive
+                ? ($this->mdmRepository->findClassroom($selectedClassroomId) ?? abort(404))
+                : Classroom::with('educationUnit:id,code,name')->findOrFail($selectedClassroomId);
             $holiday = $this->attendanceService->findHoliday($selectedClassroom->education_unit_id, $selectedDate);
 
             $existingSession = AttendanceSession::query()
@@ -173,11 +203,17 @@ class AttendanceController extends Controller
                 ->get()
                 ->keyBy('student_id');
 
-            $students = Student::query()
-                ->where('classroom_id', $selectedClassroomId)
-                ->where('status', StudentStatus::AKTIF->value)
-                ->orderBy('full_name')
-                ->get(['id', 'nis', 'nisn', 'full_name', 'gender', 'status']);
+            $students = $isLive
+                ? $this->mdmRepository->students()
+                    ->where('classroom_id', $selectedClassroomId)
+                    ->where('status', StudentStatus::AKTIF->value)
+                    ->sortBy('full_name')
+                    ->values()
+                : Student::query()
+                    ->where('classroom_id', $selectedClassroomId)
+                    ->where('status', StudentStatus::AKTIF->value)
+                    ->orderBy('full_name')
+                    ->get(['id', 'nis', 'nisn', 'full_name', 'gender', 'status']);
 
             $roster = $students->map(function (Student $student) use ($existingAttendances): array {
                 /** @var Attendance|null $record */
@@ -218,12 +254,14 @@ class AttendanceController extends Controller
     {
         $validated = $request->validated();
         $user = $request->user();
-        $classroom = Classroom::query()->findOrFail((int) $validated['classroom_id']);
+        $classroom = $this->mdmRepository->isLiveMode()
+            ? ($this->mdmRepository->findClassroom((int) $validated['classroom_id']) ?? abort(404))
+            : Classroom::query()->findOrFail((int) $validated['classroom_id']);
         $academicYearId = (int) $validated['academic_year_id'];
         $semesterId = (int) $validated['semester_id'];
         $attendanceDate = Carbon::parse((string) $validated['attendance_date'])->toDateString();
         $sessionType = (string) ($validated['session_type'] ?? 'harian');
-        $teacherId = $user->teacher?->id;
+        $teacherId = $user->resolveTeacher()?->id;
 
         DB::transaction(function () use (
             $validated,
@@ -453,6 +491,13 @@ class AttendanceController extends Controller
      */
     private function scopedAcademicYears($user, bool $isFoundationAdmin)
     {
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) ($user->education_unit_id ?? 0))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
+        }
+
         return AcademicYear::query()
             ->with('semesters:id,academic_year_id,type,name,is_active')
             ->when(

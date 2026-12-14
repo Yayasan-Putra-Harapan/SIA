@@ -11,6 +11,7 @@ use App\Models\EducationUnit;
 use App\Models\Student;
 use App\Models\StudentGuardian;
 use App\Models\StudentStatusHistory;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use App\Support\StudentQueryBuilder;
 use Illuminate\Http\RedirectResponse;
@@ -371,9 +372,11 @@ class StudentImportExportController extends Controller
     {
         $this->authorize('viewAny', Student::class);
 
-        $students = StudentQueryBuilder::build($request)
-            ->with('guardian')
-            ->get();
+        $students = app(MdmRepository::class)->isLiveMode()
+            ? StudentQueryBuilder::filterCollectionFromMdm($request)
+            : StudentQueryBuilder::build($request)
+                ->with('guardian')
+                ->get();
 
         return response()->streamDownload(function () use ($students): void {
             $handle = fopen('php://output', 'w');

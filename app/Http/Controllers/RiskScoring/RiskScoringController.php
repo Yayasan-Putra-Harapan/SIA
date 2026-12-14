@@ -13,6 +13,7 @@ use App\Models\RiskAnalysisRun;
 use App\Models\Student;
 use App\Models\StudentRiskAssessment;
 use App\Services\AhpWeightResolverService;
+use App\Services\MasterData\MdmRepository;
 use App\Services\RiskScoringService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +25,8 @@ class RiskScoringController extends Controller
 {
     public function __construct(
         private readonly RiskScoringService $riskService,
-        private readonly AhpWeightResolverService $weightResolverService
+        private readonly AhpWeightResolverService $weightResolverService,
+        private readonly MdmRepository $mdmRepository
     ) {}
 
     public function dashboard(Request $request): Response
@@ -38,9 +40,8 @@ class RiskScoringController extends Controller
         $academicYears = $this->scopedAcademicYears($user, $isFoundationAdmin);
         [$selectedYearId, $selectedSemesterId] = $this->resolveSelectedPeriod($request, $academicYears);
 
-        $units = $this->eligibleUnitsQuery($user, $isFoundationAdmin)->get(['id', 'code', 'name', 'level']);
-        $classrooms = $this->scopedClassroomsQuery($user, $isFoundationAdmin, $isGuru)
-            ->get(['id', 'education_unit_id', 'name', 'academic_year']);
+        $units = $this->eligibleUnitsList($user, $isFoundationAdmin);
+        $classrooms = $this->scopedClassroomsList($user, $isFoundationAdmin, $isGuru);
 
         $unitFilter = (string) $request->string('education_unit_id', 'all');
         $classroomFilter = (string) $request->string('classroom_id', 'all');
@@ -168,35 +169,51 @@ class RiskScoringController extends Controller
         $academicYears = $this->scopedAcademicYears($user, $isFoundationAdmin);
         [$selectedYearId, $selectedSemesterId] = $this->resolveSelectedPeriod($request, $academicYears);
 
-        $units = $this->eligibleUnitsQuery($user, $isFoundationAdmin)->get(['id', 'code', 'name', 'level']);
-        $classrooms = $this->scopedClassroomsQuery($user, $isFoundationAdmin, $isGuru)
-            ->get(['id', 'education_unit_id', 'name', 'academic_year']);
+        $units = $this->eligibleUnitsList($user, $isFoundationAdmin);
+        $classrooms = $this->scopedClassroomsList($user, $isFoundationAdmin, $isGuru);
 
         $eligibleUnitIds = $units->pluck('id')->all();
-
-        $studentsQuery = Student::query()
-            ->with(['educationUnit:id,code,name,level', 'classroom:id,name,academic_year'])
-            ->where('status', StudentStatus::AKTIF->value)
-            ->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0])
-            ->orderBy('full_name');
-
-        if ($isGuru) {
-            $assignedClassIds = $user->assignedClassroomIds();
-            $studentsQuery->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
-        }
-
         $unitFilter = (string) $request->string('education_unit_id', 'all');
         $classroomFilter = (string) $request->string('classroom_id', 'all');
         $statusFilter = (string) $request->string('status', 'all');
 
-        if ($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all') {
-            $studentsQuery->where('education_unit_id', (int) $unitFilter);
-        }
-        if ($classroomFilter !== '' && $classroomFilter !== 'all') {
-            $studentsQuery->where('classroom_id', (int) $classroomFilter);
-        }
+        if ($this->mdmRepository->isLiveMode()) {
+            $students = $this->mdmRepository->students()
+                ->where('status', StudentStatus::AKTIF->value)
+                ->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0]);
 
-        $students = $studentsQuery->get(['id', 'education_unit_id', 'classroom_id', 'nis', 'nisn', 'full_name', 'status']);
+            if ($isGuru) {
+                $assignedClassIds = $user->assignedClassroomIds();
+                $students = $students->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
+            }
+            if ($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all') {
+                $students = $students->where('education_unit_id', (int) $unitFilter);
+            }
+            if ($classroomFilter !== '' && $classroomFilter !== 'all') {
+                $students = $students->where('classroom_id', (int) $classroomFilter);
+            }
+            $students = $students->sortBy('full_name')->values();
+        } else {
+            $studentsQuery = Student::query()
+                ->with(['educationUnit:id,code,name,level', 'classroom:id,name,academic_year'])
+                ->where('status', StudentStatus::AKTIF->value)
+                ->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0])
+                ->orderBy('full_name');
+
+            if ($isGuru) {
+                $assignedClassIds = $user->assignedClassroomIds();
+                $studentsQuery->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
+            }
+
+            if ($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all') {
+                $studentsQuery->where('education_unit_id', (int) $unitFilter);
+            }
+            if ($classroomFilter !== '' && $classroomFilter !== 'all') {
+                $studentsQuery->where('classroom_id', (int) $classroomFilter);
+            }
+
+            $students = $studentsQuery->get(['id', 'education_unit_id', 'classroom_id', 'nis', 'nisn', 'full_name', 'status']);
+        }
         $studentIds = $students->pluck('id')->all();
 
         $assessmentsByStudent = StudentRiskAssessment::query()
@@ -263,53 +280,96 @@ class RiskScoringController extends Controller
         $academicYears = $this->scopedAcademicYears($user, $isFoundationAdmin);
         [$selectedYearId, $selectedSemesterId] = $this->resolveSelectedPeriod($request, $academicYears);
 
-        $units = $this->eligibleUnitsQuery($user, $isFoundationAdmin)->get(['id', 'code', 'name', 'level']);
+        $units = $this->eligibleUnitsList($user, $isFoundationAdmin);
         $eligibleUnitIds = $units->pluck('id')->all();
         $assignedClassIds = $isGuru ? $user->assignedClassroomIds() : [];
-        $activeYearId = $selectedYearId ?: (int) (AcademicYear::query()->where('is_active', true)->value('id') ?? 0);
+        $activeYearId = $selectedYearId ?: (int) ($academicYears->firstWhere('is_active', true)?->id ?? 0);
 
-        $classrooms = Classroom::query()
-            ->when(
-                $isGuru,
-                fn ($q) => $q->whereIn('id', $assignedClassIds !== [] ? $assignedClassIds : [0])
-                    ->whereHas('educationUnit', fn ($uq) => $uq->where('has_risk_analysis', true))
-            )
-            ->when(
-                ! $isGuru && $isFoundationAdmin,
-                fn ($q) => $q->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0])
-            )
-            ->when(
-                ! $isGuru && ! $isFoundationAdmin,
-                fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0)
-            )
-            ->when($activeYearId > 0, fn ($q) => $q->where('academic_year_id', $activeYearId))
-            ->withCount(['students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value)])
-            ->orderByDesc('students_count')
-            ->orderBy('name')
-            ->get(['id', 'education_unit_id', 'name', 'academic_year']);
+        if ($this->mdmRepository->isLiveMode()) {
+            $mdmStudents = $this->mdmRepository->students()
+                ->where('status', StudentStatus::AKTIF->value);
+            $studentsByClass = $mdmStudents->groupBy('classroom_id');
 
-        $students = Student::query()
-            ->with(['educationUnit:id,code', 'classroom:id,name'])
-            ->where('status', StudentStatus::AKTIF->value)
-            ->when(
-                $isGuru,
-                fn ($q) => $q->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0])
-                    ->whereHas('educationUnit', fn ($uq) => $uq->where('has_risk_analysis', true))
-            )
-            ->when(
-                ! $isGuru,
-                fn ($q) => $q->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0])
-            )
-            ->orderBy('full_name')
-            ->get(['id', 'education_unit_id', 'classroom_id', 'nis', 'full_name']);
+            $classrooms = $this->mdmRepository->classrooms()
+                ->filter(function (Classroom $c) use ($isGuru, $isFoundationAdmin, $assignedClassIds, $eligibleUnitIds, $user, $activeYearId): bool {
+                    if ($activeYearId > 0 && (int) $c->academic_year_id !== $activeYearId) {
+                        return false;
+                    }
+                    if ($isGuru) {
+                        return in_array((int) $c->id, $assignedClassIds, true) && (bool) $c->educationUnit?->has_risk_analysis;
+                    }
+                    if ($isFoundationAdmin) {
+                        return in_array((int) $c->education_unit_id, $eligibleUnitIds, true);
+                    }
 
+                    return (int) $c->education_unit_id === (int) ($user->education_unit_id ?? 0);
+                })
+                ->map(function (Classroom $c) use ($studentsByClass): Classroom {
+                    $c->setAttribute('students_count', $studentsByClass->get($c->id, collect())->count());
+
+                    return $c;
+                })
+                ->sortByDesc('students_count')
+                ->values();
+
+            $students = $mdmStudents
+                ->filter(function (Student $s) use ($isGuru, $assignedClassIds, $eligibleUnitIds): bool {
+                    if ($isGuru) {
+                        return in_array((int) $s->classroom_id, $assignedClassIds, true) && (bool) $s->educationUnit?->has_risk_analysis;
+                    }
+
+                    return in_array((int) $s->education_unit_id, $eligibleUnitIds, true);
+                })
+                ->sortBy('full_name')
+                ->values();
+        } else {
+            $classrooms = Classroom::query()
+                ->when(
+                    $isGuru,
+                    fn ($q) => $q->whereIn('id', $assignedClassIds !== [] ? $assignedClassIds : [0])
+                        ->whereHas('educationUnit', fn ($uq) => $uq->where('has_risk_analysis', true))
+                )
+                ->when(
+                    ! $isGuru && $isFoundationAdmin,
+                    fn ($q) => $q->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0])
+                )
+                ->when(
+                    ! $isGuru && ! $isFoundationAdmin,
+                    fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0)
+                )
+                ->when($activeYearId > 0, fn ($q) => $q->where('academic_year_id', $activeYearId))
+                ->withCount(['students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value)])
+                ->orderByDesc('students_count')
+                ->orderBy('name')
+                ->get(['id', 'education_unit_id', 'name', 'academic_year']);
+
+            $students = Student::query()
+                ->with(['educationUnit:id,code', 'classroom:id,name'])
+                ->where('status', StudentStatus::AKTIF->value)
+                ->when(
+                    $isGuru,
+                    fn ($q) => $q->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0])
+                        ->whereHas('educationUnit', fn ($uq) => $uq->where('has_risk_analysis', true))
+                )
+                ->when(
+                    ! $isGuru,
+                    fn ($q) => $q->whereIn('education_unit_id', $eligibleUnitIds !== [] ? $eligibleUnitIds : [0])
+                )
+                ->orderBy('full_name')
+                ->get(['id', 'education_unit_id', 'classroom_id', 'nis', 'full_name']);
+        }
+
+        $userUnitId = $user->education_unit_id ?? $user->resolveTeacher()?->education_unit_id;
         $previousSemester = $selectedYearId > 0 && $selectedSemesterId > 0
             ? $this->riskService->resolvePreviousSemester(
                 $selectedYearId,
                 $selectedSemesterId,
-                $isFoundationAdmin ? null : ($user->education_unit_id ?? $user->teacher?->education_unit_id)
+                $isFoundationAdmin ? null : $userUnitId
             )
             : null;
+        if ($previousSemester !== null && ! $this->mdmRepository->isLiveMode()) {
+            $previousSemester->load('academicYear:id,name');
+        }
 
         return Inertia::render('risk/analyze', [
             'academicYears' => $academicYears,
@@ -320,12 +380,12 @@ class RiskScoringController extends Controller
                 'academic_year_id' => $selectedYearId ?: null,
                 'semester_id' => $selectedSemesterId ?: null,
             ],
-            'detectedPreviousSemester' => $previousSemester?->load('academicYear:id,name'),
+            'detectedPreviousSemester' => $previousSemester,
             'ahpStatus' => $this->weightResolverService->getStatusForRiskScoring(),
             'normalizationConfig' => $this->riskService->resolveActiveNormalizationConfig(),
             'isFoundationAdmin' => $isFoundationAdmin,
             'isGuru' => $isGuru,
-            'userUnitId' => $user->education_unit_id ?? $user->teacher?->education_unit_id,
+            'userUnitId' => $userUnitId,
         ]);
     }
 
@@ -341,10 +401,6 @@ class RiskScoringController extends Controller
         $academicYearId = (int) $validated['academic_year_id'];
         $semesterId = (int) $validated['semester_id'];
 
-        $studentsQuery = Student::query()->with(['educationUnit', 'classroom'])
-            ->where('status', StudentStatus::AKTIF->value)
-            ->whereHas('educationUnit', fn ($q) => $q->whereIn('level', EducationUnit::riskAnalysisLevels()));
-
         $context = [
             'scope_type' => $scope,
             'previous_semester_id' => ! empty($validated['previous_semester_id'])
@@ -353,46 +409,97 @@ class RiskScoringController extends Controller
             'is_test_data' => (bool) ($validated['is_test_data'] ?? false),
         ];
 
-        if ($isGuru) {
-            // Guru hanya boleh menganalisis siswa di kelas yang menjadi ampuannya.
-            $studentsQuery->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
-        }
+        if ($this->mdmRepository->isLiveMode()) {
+            $eligibleLevels = EducationUnit::riskAnalysisLevels();
+            $targetStudents = $this->mdmRepository->students()
+                ->filter(fn (Student $s): bool => $s->status === StudentStatus::AKTIF->value
+                    && $s->educationUnit !== null
+                    && in_array(strtolower((string) $s->educationUnit->level), $eligibleLevels, true));
 
-        if ($scope === 'student') {
-            $student = Student::with('educationUnit')->findOrFail((int) $validated['student_id']);
-            if ($isGuru && ! in_array((int) $student->classroom_id, $assignedClassIds, true)) {
-                abort(403, 'Anda hanya dapat menganalisis siswa pada kelas yang Anda ampu.');
+            if ($isGuru) {
+                $targetStudents = $targetStudents->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
             }
-            $studentsQuery->whereKey($student->id);
-            $context['student_id'] = $student->id;
-            $context['classroom_id'] = $student->classroom_id;
-            $context['education_unit_id'] = $student->education_unit_id;
-        } elseif ($scope === 'classroom') {
-            $classroom = Classroom::with('educationUnit')->findOrFail((int) $validated['classroom_id']);
-            if ($isGuru && ! in_array((int) $classroom->id, $assignedClassIds, true)) {
-                abort(403, 'Anda hanya dapat menganalisis kelas yang Anda ampu.');
+
+            if ($scope === 'student') {
+                $student = $this->mdmRepository->findStudent((int) $validated['student_id']) ?? abort(404);
+                if ($isGuru && ! in_array((int) $student->classroom_id, $assignedClassIds, true)) {
+                    abort(403, 'Anda hanya dapat menganalisis siswa pada kelas yang Anda ampu.');
+                }
+                $targetStudents = $targetStudents->where('id', (int) $student->id);
+                $context['student_id'] = $student->id;
+                $context['classroom_id'] = $student->classroom_id;
+                $context['education_unit_id'] = $student->education_unit_id;
+            } elseif ($scope === 'classroom') {
+                $classroom = $this->mdmRepository->findClassroom((int) $validated['classroom_id']) ?? abort(404);
+                if ($isGuru && ! in_array((int) $classroom->id, $assignedClassIds, true)) {
+                    abort(403, 'Anda hanya dapat menganalisis kelas yang Anda ampu.');
+                }
+                $targetStudents = $targetStudents->where('classroom_id', (int) $classroom->id);
+                $context['classroom_id'] = $classroom->id;
+                $context['education_unit_id'] = $classroom->education_unit_id;
+            } elseif ($scope === 'teacher_assigned' && $isGuru) {
+                $targetStudents = $targetStudents->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
+                $context['education_unit_id'] = $user->education_unit_id ?? $user->resolveTeacher()?->education_unit_id;
+            } elseif ($scope === 'foundation' && $isFoundationAdmin) {
+                // seluruh siswa aktif SD/SMP/SMA
+            } elseif ($scope === 'unit' && ! $isGuru) {
+                $unitId = $isFoundationAdmin
+                    ? (int) $validated['education_unit_id']
+                    : (int) ($user->education_unit_id ?? 0);
+                $targetStudents = $targetStudents->where('education_unit_id', $unitId);
+                $context['education_unit_id'] = $unitId;
+            } else {
+                abort(403, 'Cakupan analisis tidak diizinkan untuk peran Anda.');
             }
-            $studentsQuery->where('classroom_id', $classroom->id);
-            $context['classroom_id'] = $classroom->id;
-            $context['education_unit_id'] = $classroom->education_unit_id;
-        } elseif ($scope === 'teacher_assigned' && $isGuru) {
-            $studentsQuery->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
-            $context['education_unit_id'] = $user->education_unit_id ?? $user->teacher?->education_unit_id;
-        } elseif ($scope === 'foundation' && $isFoundationAdmin) {
-            // Seluruh siswa aktif SD, SMP, SMA (sudah terfilter di atas)
-        } elseif ($scope === 'unit' && ! $isGuru) {
-            $unitId = $isFoundationAdmin
-                ? (int) $validated['education_unit_id']
-                : (int) ($user->education_unit_id ?? 0);
-            $studentsQuery->where('education_unit_id', $unitId);
-            $context['education_unit_id'] = $unitId;
+
+            $targetStudents = $targetStudents->values();
         } else {
-            abort(403, 'Cakupan analisis tidak diizinkan untuk peran Anda.');
+            $studentsQuery = Student::query()->with(['educationUnit', 'classroom'])
+                ->where('status', StudentStatus::AKTIF->value)
+                ->whereHas('educationUnit', fn ($q) => $q->whereIn('level', EducationUnit::riskAnalysisLevels()));
+
+            if ($isGuru) {
+                $studentsQuery->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
+            }
+
+            if ($scope === 'student') {
+                $student = Student::with('educationUnit')->findOrFail((int) $validated['student_id']);
+                if ($isGuru && ! in_array((int) $student->classroom_id, $assignedClassIds, true)) {
+                    abort(403, 'Anda hanya dapat menganalisis siswa pada kelas yang Anda ampu.');
+                }
+                $studentsQuery->whereKey($student->id);
+                $context['student_id'] = $student->id;
+                $context['classroom_id'] = $student->classroom_id;
+                $context['education_unit_id'] = $student->education_unit_id;
+            } elseif ($scope === 'classroom') {
+                $classroom = Classroom::with('educationUnit')->findOrFail((int) $validated['classroom_id']);
+                if ($isGuru && ! in_array((int) $classroom->id, $assignedClassIds, true)) {
+                    abort(403, 'Anda hanya dapat menganalisis kelas yang Anda ampu.');
+                }
+                $studentsQuery->where('classroom_id', $classroom->id);
+                $context['classroom_id'] = $classroom->id;
+                $context['education_unit_id'] = $classroom->education_unit_id;
+            } elseif ($scope === 'teacher_assigned' && $isGuru) {
+                $studentsQuery->whereIn('classroom_id', $assignedClassIds !== [] ? $assignedClassIds : [0]);
+                $context['education_unit_id'] = $user->education_unit_id ?? $user->teacher?->education_unit_id;
+            } elseif ($scope === 'foundation' && $isFoundationAdmin) {
+                // Seluruh siswa aktif SD, SMP, SMA (sudah terfilter di atas)
+            } elseif ($scope === 'unit' && ! $isGuru) {
+                $unitId = $isFoundationAdmin
+                    ? (int) $validated['education_unit_id']
+                    : (int) ($user->education_unit_id ?? 0);
+                $studentsQuery->where('education_unit_id', $unitId);
+                $context['education_unit_id'] = $unitId;
+            } else {
+                abort(403, 'Cakupan analisis tidak diizinkan untuk peran Anda.');
+            }
+
+            $targetStudents = $studentsQuery->get();
         }
 
         try {
             $run = $this->riskService->executeAnalysis(
-                $studentsQuery->get(),
+                $targetStudents,
                 $academicYearId,
                 $semesterId,
                 $user,
@@ -518,18 +625,48 @@ class RiskScoringController extends Controller
         }
     }
 
-    private function eligibleUnitsQuery($user, bool $isFoundationAdmin)
+    private function eligibleUnitsList($user, bool $isFoundationAdmin)
     {
-        $unitId = $user->education_unit_id ?? $user->teacher?->education_unit_id ?? 0;
+        $unitId = $user->education_unit_id ?? $user->resolveTeacher()?->education_unit_id ?? 0;
+
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->units()
+                ->filter(fn (EducationUnit $u): bool => (bool) $u->has_risk_analysis
+                    && ($isFoundationAdmin || (int) $u->id === (int) $unitId))
+                ->sortBy('id')
+                ->values();
+        }
 
         return EducationUnit::query()
             ->where('has_risk_analysis', true)
             ->when(! $isFoundationAdmin, fn ($q) => $q->whereKey($unitId))
-            ->orderBy('id');
+            ->orderBy('id')
+            ->get(['id', 'code', 'name', 'level']);
     }
 
-    private function scopedClassroomsQuery($user, bool $isFoundationAdmin, bool $isGuru)
+    private function scopedClassroomsList($user, bool $isFoundationAdmin, bool $isGuru)
     {
+        if ($this->mdmRepository->isLiveMode()) {
+            $assignedIds = $isGuru ? $user->assignedClassroomIds() : [];
+
+            return $this->mdmRepository->classrooms()
+                ->filter(function (Classroom $c) use ($isFoundationAdmin, $isGuru, $user, $assignedIds): bool {
+                    if (! ($c->educationUnit?->has_risk_analysis)) {
+                        return false;
+                    }
+                    if ($isGuru) {
+                        return in_array((int) $c->id, $assignedIds, true);
+                    }
+                    if (! $isFoundationAdmin) {
+                        return (int) $c->education_unit_id === (int) ($user->education_unit_id ?? 0);
+                    }
+
+                    return true;
+                })
+                ->sortBy('name')
+                ->values();
+        }
+
         return Classroom::query()
             ->with('educationUnit:id,code,name')
             ->whereHas('educationUnit', fn ($q) => $q->where('has_risk_analysis', true))
@@ -538,12 +675,20 @@ class RiskScoringController extends Controller
                 $ids = $user->assignedClassroomIds();
                 $q->whereIn('id', $ids !== [] ? $ids : [0]);
             })
-            ->orderBy('name');
+            ->orderBy('name')
+            ->get(['id', 'education_unit_id', 'name', 'academic_year']);
     }
 
     private function scopedAcademicYears($user, bool $isFoundationAdmin)
     {
-        $unitId = $user->education_unit_id ?? $user->teacher?->education_unit_id ?? 0;
+        $unitId = $user->education_unit_id ?? $user->resolveTeacher()?->education_unit_id ?? 0;
+
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) $unitId)
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
+        }
 
         return AcademicYear::query()
             ->with('semesters:id,academic_year_id,type,name,is_active')

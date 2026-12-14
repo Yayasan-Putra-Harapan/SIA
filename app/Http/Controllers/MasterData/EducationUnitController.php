@@ -5,15 +5,20 @@ namespace App\Http\Controllers\MasterData;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\MasterData\StoreEducationUnitRequest;
 use App\Http\Requests\MasterData\UpdateEducationUnitRequest;
+use App\Models\Alumnus;
 use App\Models\EducationUnit;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class EducationUnitController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', EducationUnit::class);
@@ -25,40 +30,81 @@ class EducationUnitController extends Controller
         $level = (string) $request->string('level');
         $status = (string) $request->string('status');
 
-        $query = EducationUnit::query()
-            ->withCount(['teachers', 'classrooms', 'subjects', 'students'])
-            ->orderBy('id');
+        if ($this->mdmRepository->isLiveMode()) {
+            $teachersByUnit = $this->mdmRepository->teachers()->groupBy('education_unit_id');
+            $classesByUnit = $this->mdmRepository->classrooms()->groupBy('education_unit_id');
+            $subjectsByUnit = $this->mdmRepository->subjects()->groupBy('education_unit_id');
+            $studentsByUnit = $this->mdmRepository->students()->groupBy('education_unit_id');
 
-        if (! $isFoundationAdmin) {
-            $query->whereKey($user->education_unit_id ?? 0);
-        }
+            $items = $this->mdmRepository->units()
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('id', (int) ($user->education_unit_id ?? 0)))
+                ->when($search !== '', function ($c) use ($search) {
+                    $needle = mb_strtolower($search);
 
-        if ($search !== '') {
-            $query->where(function ($subQuery) use ($search): void {
-                $subQuery->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%")
-                    ->orWhere('address', 'like', "%{$search}%");
-            });
-        }
+                    return $c->filter(fn (EducationUnit $u): bool => str_contains(mb_strtolower((string) $u->name), $needle)
+                        || str_contains(mb_strtolower((string) $u->code), $needle)
+                        || str_contains(mb_strtolower((string) $u->address), $needle));
+                })
+                ->when($level !== '' && $level !== 'all', fn ($c) => $c->where('level', $level))
+                ->when($status === 'active', fn ($c) => $c->where('is_active', true))
+                ->when($status === 'inactive', fn ($c) => $c->where('is_active', false))
+                ->sortBy('id')
+                ->values()
+                ->map(function (EducationUnit $u) use ($teachersByUnit, $classesByUnit, $subjectsByUnit, $studentsByUnit): EducationUnit {
+                    $u->setAttribute('teachers_count', $teachersByUnit->get($u->id, collect())->count());
+                    $u->setAttribute('classrooms_count', $classesByUnit->get($u->id, collect())->count());
+                    $u->setAttribute('subjects_count', $subjectsByUnit->get($u->id, collect())->count());
+                    $u->setAttribute('students_count', $studentsByUnit->get($u->id, collect())->count());
 
-        if ($level !== '' && $level !== 'all') {
-            $query->where('level', $level);
-        }
+                    return $u;
+                });
 
-        if ($status === 'active') {
-            $query->where('is_active', true);
-        } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
+            $page = max(1, $request->integer('page', 1));
+            $units = new LengthAwarePaginator(
+                $items->forPage($page, 10)->values(),
+                $items->count(),
+                10,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+        } else {
+            $query = EducationUnit::query()
+                ->withCount(['teachers', 'classrooms', 'subjects', 'students'])
+                ->orderBy('id');
+
+            if (! $isFoundationAdmin) {
+                $query->whereKey($user->education_unit_id ?? 0);
+            }
+
+            if ($search !== '') {
+                $query->where(function ($subQuery) use ($search): void {
+                    $subQuery->where('name', 'like', "%{$search}%")
+                        ->orWhere('code', 'like', "%{$search}%")
+                        ->orWhere('address', 'like', "%{$search}%");
+                });
+            }
+
+            if ($level !== '' && $level !== 'all') {
+                $query->where('level', $level);
+            }
+
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'inactive') {
+                $query->where('is_active', false);
+            }
+
+            $units = $query->paginate(10)->withQueryString();
         }
 
         return Inertia::render('master-data/education-units/index', [
-            'units' => $query->paginate(10)->withQueryString(),
+            'units' => $units,
             'filters' => [
                 'search' => $search,
                 'level' => $level,
                 'status' => $status,
             ],
-            'canCreate' => $isFoundationAdmin,
+            'canCreate' => $isFoundationAdmin && ! $this->mdmRepository->isLiveMode(),
             'isFoundationAdmin' => $isFoundationAdmin,
         ]);
     }
@@ -96,11 +142,20 @@ class EducationUnitController extends Controller
     {
         $this->authorize('view', $educationUnit);
 
-        $educationUnit->loadCount(['teachers', 'classrooms', 'subjects', 'students', 'alumni']);
+        if ($this->mdmRepository->isLiveMode()) {
+            $uid = (int) $educationUnit->id;
+            $educationUnit->setAttribute('teachers_count', $this->mdmRepository->teachers()->where('education_unit_id', $uid)->count());
+            $educationUnit->setAttribute('classrooms_count', $this->mdmRepository->classrooms()->where('education_unit_id', $uid)->count());
+            $educationUnit->setAttribute('subjects_count', $this->mdmRepository->subjects()->where('education_unit_id', $uid)->count());
+            $educationUnit->setAttribute('students_count', $this->mdmRepository->students()->where('education_unit_id', $uid)->count());
+            $educationUnit->setAttribute('alumni_count', Alumnus::query()->where('education_unit_id', $uid)->count());
+        } else {
+            $educationUnit->loadCount(['teachers', 'classrooms', 'subjects', 'students', 'alumni']);
+        }
 
         return Inertia::render('master-data/education-units/show', [
             'unit' => $educationUnit,
-            'canEdit' => auth()->user()?->can('update', $educationUnit) ?? false,
+            'canEdit' => ! $this->mdmRepository->isLiveMode() && (auth()->user()?->can('update', $educationUnit) ?? false),
         ]);
     }
 

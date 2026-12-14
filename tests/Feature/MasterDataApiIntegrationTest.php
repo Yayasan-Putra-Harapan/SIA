@@ -350,13 +350,13 @@ class MasterDataApiIntegrationTest extends TestCase
         $this->assertNotNull($teacher->user_id);
     }
 
-    public function test_mdm_sso_login_and_logout_syncs_user_stores_session_token_and_revokes_on_logout(): void
+    public function test_mdm_sso_login_and_logout_hydrates_stateless_user_without_db_clone(): void
     {
         config()->set('masterdata.base_url', 'https://mdm.putraharapan.my.id/api/v1');
         config()->set('masterdata.token', 'app-token');
         config()->set('masterdata.sso_login_enabled', true);
 
-        EducationUnit::query()->where('code', 'SMP')->update(['master_data_id' => 4]);
+        app(\App\Services\MasterData\MdmRepository::class)->clearCache();
 
         Http::fake([
             'https://mdm.putraharapan.my.id/api/v1/auth/login' => Http::response([
@@ -376,6 +376,22 @@ class MasterDataApiIntegrationTest extends TestCase
                     ],
                 ],
             ], 200),
+            'https://mdm.putraharapan.my.id/api/v1/units*' => Http::response([
+                'data' => [
+                    ['id' => 4, 'kode_unit' => 'SMP', 'nama_unit' => 'SMP Putra Harapan', 'jenjang' => 'SMP', 'is_aktif' => true],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 1],
+            ], 200),
+            'https://mdm.putraharapan.my.id/api/v1/tahun-ajaran*' => Http::response([
+                'data' => [
+                    ['id' => 5, 'kode' => 'TA-2026/2027-GANJIL', 'nama' => 'Tahun Ajaran 2026/2027 Semester Ganjil', 'semester' => 'ganjil', 'is_aktif' => true],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 1],
+            ], 200),
+            'https://mdm.putraharapan.my.id/api/v1/*' => Http::response([
+                'data' => [],
+                'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 0],
+            ], 200),
             'https://mdm.putraharapan.my.id/api/v1/auth/logout' => Http::response([
                 'status' => 'success',
                 'message' => 'Logout berhasil.',
@@ -390,14 +406,20 @@ class MasterDataApiIntegrationTest extends TestCase
         $response->assertRedirect(route('admin-sekolah.dashboard', absolute: false));
         $this->assertAuthenticated();
         $response->assertSessionHas('mdm_user_token', 'user-sanctum-token-999');
-        $this->assertDatabaseHas('users', [
-            'master_data_id' => 501,
-            'username' => 'kepsek.smp',
-        ]);
+        $response->assertSessionHas('mdm_auth_is_local', false);
+        $this->assertDatabaseMissing('users', ['master_data_id' => 501]);
+        $this->assertDatabaseCount('users', 0);
 
-        // Verify token is never leaked in rendered Inertia HTML
+        // Verify token is never leaked in rendered Inertia HTML and pages render in stateless live mode
         $dashboard = $this->get(route('admin-sekolah.dashboard'));
         $dashboard->assertOk()->assertDontSee('user-sanctum-token-999');
+
+        $this->get(route('grades.index'))->assertOk();
+        $this->get(route('attendance.index'))->assertOk();
+        $this->get(route('report-cards.index'))->assertOk();
+        $this->get(route('risk.dashboard'))->assertOk();
+
+        $this->assertDatabaseCount('users', 0);
 
         $logoutResponse = $this->post('/logout');
         $this->assertGuest();

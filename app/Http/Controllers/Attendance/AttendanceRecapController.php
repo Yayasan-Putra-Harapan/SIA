@@ -11,6 +11,7 @@ use App\Models\Classroom;
 use App\Models\EducationUnit;
 use App\Models\Student;
 use App\Services\AcademicAttendanceService;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -19,7 +20,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceRecapController extends Controller
 {
-    public function __construct(private readonly AcademicAttendanceService $attendanceService) {}
+    public function __construct(
+        private readonly AcademicAttendanceService $attendanceService,
+        private readonly MdmRepository $mdmRepository
+    ) {}
 
     public function __invoke(Request $request): Response|StreamedResponse
     {
@@ -28,48 +32,13 @@ class AttendanceRecapController extends Controller
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
         $isGuru = $user->hasRole(UserRole::GURU);
-
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                ! $isFoundationAdmin,
-                fn ($q) => $q->where(function ($sub) use ($user): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
-
-        $classroomsQuery = Classroom::query()
-            ->with('educationUnit:id,code,name,level')
-            ->orderBy('name');
-
-        if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
-            $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($isGuru) {
-            $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
-            $classroomsQuery->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
-        }
+        $isLive = $this->mdmRepository->isLiveMode();
 
         $selectedUnitId = $isFoundationAdmin
             ? ((string) $request->string('education_unit_id') !== '' && (string) $request->string('education_unit_id') !== 'all'
                 ? $request->integer('education_unit_id')
                 : null)
             : ($user->education_unit_id ?? 0);
-
-        if ($selectedUnitId !== null && $isFoundationAdmin) {
-            $classroomsQuery->where('education_unit_id', $selectedUnitId);
-        }
-
-        $classrooms = $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']);
-
-        $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
-        $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
-        $selectedYear = $academicYears->firstWhere('id', $selectedYearId);
-        $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
-        $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
 
         $allowedPeriods = ['harian', 'mingguan', 'bulanan', 'semester', 'tahun_ajaran'];
         $periodType = (string) $request->string('period_type', 'semester');
@@ -80,34 +49,105 @@ class AttendanceRecapController extends Controller
         $selectedDate = trim((string) $request->string('date')) ?: now()->toDateString();
         $selectedMonth = trim((string) $request->string('month')) ?: now()->format('Y-m');
         $selectedClassroomId = (string) $request->string('classroom_id');
-
-        $studentsQuery = Student::query()
-            ->with(['educationUnit:id,code,name,level', 'classroom:id,name,academic_year'])
-            ->where('status', StudentStatus::AKTIF->value)
-            ->orderBy('full_name');
-
-        if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
-            $studentsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($isGuru) {
-            $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
-            $studentsQuery->whereIn('classroom_id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
-        } elseif ($selectedUnitId !== null) {
-            $studentsQuery->where('education_unit_id', $selectedUnitId);
-        }
-
-        if ($selectedClassroomId !== '' && $selectedClassroomId !== 'all') {
-            $studentsQuery->where('classroom_id', (int) $selectedClassroomId);
-        }
-
         $search = trim((string) $request->string('search'));
-        if ($search !== '') {
-            $studentsQuery->where(function ($q) use ($search): void {
-                $q->where('full_name', 'like', "%{$search}%")
-                    ->orWhere('nis', 'like', "%{$search}%");
-            });
+
+        if ($isLive) {
+            $academicYears = $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) ($user->education_unit_id ?? 0))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
+
+            $classrooms = $this->mdmRepository->classrooms();
+            $students = $this->mdmRepository->students()->where('status', StudentStatus::AKTIF->value);
+
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classrooms = $classrooms->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+                $students = $students->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+            } elseif ($isGuru) {
+                $assignedClassroomIds = $user->assignedClassroomIds();
+                $classrooms = $classrooms->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+                $students = $students->whereIn('classroom_id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            } elseif ($selectedUnitId !== null && $isFoundationAdmin) {
+                $classrooms = $classrooms->where('education_unit_id', (int) $selectedUnitId);
+                $students = $students->where('education_unit_id', (int) $selectedUnitId);
+            }
+
+            if ($selectedClassroomId !== '' && $selectedClassroomId !== 'all') {
+                $students = $students->where('classroom_id', (int) $selectedClassroomId);
+            }
+
+            if ($search !== '') {
+                $needle = mb_strtolower($search);
+                $students = $students->filter(fn (Student $s): bool => str_contains(mb_strtolower((string) $s->full_name), $needle)
+                    || str_contains(mb_strtolower((string) $s->nis), $needle));
+            }
+
+            $classrooms = $classrooms->sortBy('name')->values();
+            $students = $students->sortBy('full_name')->values();
+        } else {
+            $academicYears = AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->where(function ($sub) use ($user): void {
+                        $sub->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                    })
+                )
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
+
+            $classroomsQuery = Classroom::query()
+                ->with('educationUnit:id,code,name,level')
+                ->orderBy('name');
+
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($isGuru) {
+                $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
+                $classroomsQuery->whereIn('id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            }
+
+            if ($selectedUnitId !== null && $isFoundationAdmin) {
+                $classroomsQuery->where('education_unit_id', $selectedUnitId);
+            }
+
+            $classrooms = $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']);
+
+            $studentsQuery = Student::query()
+                ->with(['educationUnit:id,code,name,level', 'classroom:id,name,academic_year'])
+                ->where('status', StudentStatus::AKTIF->value)
+                ->orderBy('full_name');
+
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $studentsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($isGuru) {
+                $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
+                $studentsQuery->whereIn('classroom_id', $assignedClassroomIds !== [] ? $assignedClassroomIds : [0]);
+            } elseif ($selectedUnitId !== null) {
+                $studentsQuery->where('education_unit_id', $selectedUnitId);
+            }
+
+            if ($selectedClassroomId !== '' && $selectedClassroomId !== 'all') {
+                $studentsQuery->where('classroom_id', (int) $selectedClassroomId);
+            }
+
+            if ($search !== '') {
+                $studentsQuery->where(function ($q) use ($search): void {
+                    $q->where('full_name', 'like', "%{$search}%")
+                        ->orWhere('nis', 'like', "%{$search}%");
+                });
+            }
+
+            $students = $studentsQuery->get(['id', 'education_unit_id', 'classroom_id', 'nis', 'full_name', 'status']);
         }
 
-        $students = $studentsQuery->get(['id', 'education_unit_id', 'classroom_id', 'nis', 'full_name', 'status']);
+        $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+        $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
+        $selectedYear = $academicYears->firstWhere('id', $selectedYearId);
+        $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
+        $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
 
         $periodParams = [
             'academic_year_id' => $selectedYearId ?: null,

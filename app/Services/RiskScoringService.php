@@ -12,6 +12,7 @@ use App\Models\Semester;
 use App\Models\Student;
 use App\Models\StudentRiskAssessment;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,8 @@ class RiskScoringService
     public function __construct(
         private readonly AcademicGradeService $gradeService,
         private readonly AcademicAttendanceService $attendanceService,
-        private readonly AhpWeightResolverService $weightResolverService
+        private readonly AhpWeightResolverService $weightResolverService,
+        private readonly MdmRepository $mdmRepository
     ) {}
 
     public static function classifyRisk(float $score): string
@@ -223,6 +225,39 @@ class RiskScoringService
      */
     public function resolvePreviousSemester(int $academicYearId, int $semesterId, ?int $educationUnitId = null): ?Semester
     {
+        if ($this->mdmRepository->isLiveMode()) {
+            $currentSemester = $this->mdmRepository->findSemester($semesterId);
+            if ($currentSemester === null || (int) $currentSemester->academic_year_id !== $academicYearId) {
+                return null;
+            }
+
+            if ($currentSemester->type === 'genap') {
+                return $this->mdmRepository->semesters()
+                    ->first(fn (Semester $s): bool => (int) $s->academic_year_id === $academicYearId && $s->type === 'ganjil');
+            }
+
+            $currentYear = $this->mdmRepository->findAcademicYear($academicYearId);
+            if ($currentYear === null) {
+                return null;
+            }
+
+            $previousYear = $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => (int) $y->id !== (int) $currentYear->id && (string) $y->name < (string) $currentYear->name)
+                ->sortByDesc('name')
+                ->first();
+
+            if ($previousYear === null) {
+                return null;
+            }
+
+            return $this->mdmRepository->semesters()
+                ->first(fn (Semester $s): bool => (int) $s->academic_year_id === (int) $previousYear->id && $s->type === 'genap')
+                ?? $this->mdmRepository->semesters()
+                    ->where('academic_year_id', (int) $previousYear->id)
+                    ->sortByDesc('id')
+                    ->first();
+        }
+
         $currentSemester = Semester::with('academicYear')->find($semesterId);
         if ($currentSemester === null || (int) $currentSemester->academic_year_id !== $academicYearId) {
             return null;
@@ -307,7 +342,9 @@ class RiskScoringService
 
         $unitIdForPrev = $context['education_unit_id'] ?? $eligibleStudents->first()?->education_unit_id;
         $previousSemester = ! empty($context['previous_semester_id'])
-            ? Semester::query()->find((int) $context['previous_semester_id'])
+            ? ($this->mdmRepository->isLiveMode()
+                ? $this->mdmRepository->findSemester((int) $context['previous_semester_id'])
+                : Semester::query()->find((int) $context['previous_semester_id']))
             : $this->resolvePreviousSemester($academicYearId, $semesterId, $unitIdForPrev);
 
         return DB::transaction(function () use (

@@ -15,6 +15,7 @@ use App\Models\Teacher;
 use App\Models\User;
 use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MasterDataSyncService;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -26,6 +27,7 @@ class MasterDataIntegrationController extends Controller
     public function __construct(
         private readonly MasterDataApiService $apiService,
         private readonly MasterDataSyncService $syncService,
+        private readonly MdmRepository $mdmRepository,
     ) {}
 
     public function index(Request $request): Response
@@ -33,13 +35,41 @@ class MasterDataIntegrationController extends Controller
         $audit = $this->apiService->getAuditSummary();
         $lastSync = Schema::hasTable('master_data_sync_logs')
             ? MasterDataSyncLog::query()
-                ->where('endpoint', '/sync-all')
+                ->whereIn('endpoint', ['/sync-all', '/api/v1/*'])
                 ->orderByDesc('checked_at')
                 ->orderByDesc('id')
                 ->first()
             : null;
 
         $isConnected = (bool) ($audit['last_status']['ok'] ?? false);
+        $isLive = $this->mdmRepository->isLiveMode();
+
+        if ($isLive) {
+            $counts = $this->mdmRepository->summaryCounts();
+            $syncStats = [
+                'units' => ['total' => $counts['units'], 'synced' => $counts['units']],
+                'semesters' => ['total' => $counts['semesters'], 'synced' => $counts['semesters']],
+                'teachers' => ['total' => $counts['teachers'], 'synced' => $counts['teachers']],
+                'classrooms' => ['total' => $counts['classrooms'], 'synced' => $counts['classrooms']],
+                'subjects' => ['total' => $counts['subjects'], 'synced' => $counts['subjects']],
+                'students' => ['total' => $counts['students'], 'synced' => $counts['students']],
+                'schedules' => ['total' => $counts['schedules'], 'synced' => $counts['schedules']],
+                'extracurriculars' => ['total' => $counts['extracurriculars'], 'synced' => $counts['extracurriculars']],
+                'users' => ['total' => $counts['users'], 'synced' => $counts['users']],
+            ];
+        } else {
+            $syncStats = [
+                'units' => ['total' => EducationUnit::query()->count(), 'synced' => EducationUnit::query()->whereNotNull('master_data_id')->count()],
+                'semesters' => ['total' => Semester::query()->count(), 'synced' => Semester::query()->whereNotNull('master_data_id')->count()],
+                'teachers' => ['total' => Teacher::query()->count(), 'synced' => Teacher::query()->whereNotNull('master_data_id')->count()],
+                'classrooms' => ['total' => Classroom::query()->count(), 'synced' => Classroom::query()->whereNotNull('master_data_id')->count()],
+                'subjects' => ['total' => Subject::query()->count(), 'synced' => Subject::query()->whereNotNull('master_data_id')->count()],
+                'students' => ['total' => Student::query()->count(), 'synced' => Student::query()->whereNotNull('master_data_id')->count()],
+                'schedules' => ['total' => ClassSchedule::query()->count(), 'synced' => ClassSchedule::query()->whereNotNull('master_data_id')->count()],
+                'extracurriculars' => ['total' => Extracurricular::query()->count(), 'synced' => Extracurricular::query()->whereNotNull('master_data_id')->count()],
+                'users' => ['total' => User::query()->count(), 'synced' => User::query()->whereNotNull('master_data_id')->count()],
+            ];
+        }
 
         return Inertia::render('admin-yayasan/master-data-integration', [
             'configStatus' => $this->apiService->configurationStatus(),
@@ -52,17 +82,8 @@ class MasterDataIntegrationController extends Controller
                 'breakdown' => $lastSync->details['breakdown'] ?? [],
                 'checked_at' => $lastSync->checked_at?->toIso8601String(),
             ] : null,
-            'syncStats' => [
-                'units' => ['total' => EducationUnit::query()->count(), 'synced' => EducationUnit::query()->whereNotNull('master_data_id')->count()],
-                'semesters' => ['total' => Semester::query()->count(), 'synced' => Semester::query()->whereNotNull('master_data_id')->count()],
-                'teachers' => ['total' => Teacher::query()->count(), 'synced' => Teacher::query()->whereNotNull('master_data_id')->count()],
-                'classrooms' => ['total' => Classroom::query()->count(), 'synced' => Classroom::query()->whereNotNull('master_data_id')->count()],
-                'subjects' => ['total' => Subject::query()->count(), 'synced' => Subject::query()->whereNotNull('master_data_id')->count()],
-                'students' => ['total' => Student::query()->count(), 'synced' => Student::query()->whereNotNull('master_data_id')->count()],
-                'schedules' => ['total' => ClassSchedule::query()->count(), 'synced' => ClassSchedule::query()->whereNotNull('master_data_id')->count()],
-                'extracurriculars' => ['total' => Extracurricular::query()->count(), 'synced' => Extracurricular::query()->whereNotNull('master_data_id')->count()],
-                'users' => ['total' => User::query()->count(), 'synced' => User::query()->whereNotNull('master_data_id')->count()],
-            ],
+            'syncStats' => $syncStats,
+            'apiFirstMode' => $isLive,
             'logs' => $audit['logs'],
             'fetchedUnitsResult' => $request->session()->get('fetched_units_result'),
             'dataQualityResult' => $request->session()->get('data_quality_result'),
@@ -119,6 +140,15 @@ class MasterDataIntegrationController extends Controller
 
     public function syncAll(Request $request): RedirectResponse
     {
+        if ($this->mdmRepository->isLiveMode()) {
+            $result = $this->mdmRepository->refreshLiveCache($request->user()?->id);
+
+            return back()->with(
+                $result['ok'] ? 'success' : 'error',
+                $result['message']
+            );
+        }
+
         $purgeSamples = $request->boolean('purge_samples', true);
         $includeMembers = $request->boolean('include_members', true);
 

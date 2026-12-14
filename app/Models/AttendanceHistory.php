@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ResolvesMdmRelations;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AttendanceHistory extends Model
 {
-    use HasFactory;
+    use HasFactory, ResolvesMdmRelations;
 
     public $timestamps = false;
 

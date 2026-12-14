@@ -7,6 +7,7 @@ use App\Models\Classroom;
 use App\Models\Grade;
 use App\Models\Subject;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 
 class GradePolicy
 {
@@ -42,8 +43,9 @@ class GradePolicy
 
     public function manageForAssignment(User $user, int $classroomId, int $subjectId): bool
     {
-        $classroom = Classroom::query()->find($classroomId);
-        $subject = Subject::query()->find($subjectId);
+        $repo = app(MdmRepository::class);
+        $classroom = $repo->isLiveMode() ? $repo->findClassroom($classroomId) : Classroom::query()->find($classroomId);
+        $subject = $repo->isLiveMode() ? $repo->findSubject($subjectId) : Subject::query()->find($subjectId);
 
         if ($classroom === null || $subject === null) {
             return false;
@@ -62,12 +64,8 @@ class GradePolicy
         }
 
         if ($user->hasRole(UserRole::GURU)) {
-            return $user->teacher()
-                ->whereHas('assignments', function ($query) use ($classroomId, $subjectId): void {
-                    $query->where('classroom_id', $classroomId)
-                        ->where('subject_id', $subjectId);
-                })
-                ->exists();
+            return $user->resolveTeacherAssignments()
+                ->contains(fn ($a): bool => (int) $a->classroom_id === $classroomId && (int) $a->subject_id === $subjectId);
         }
 
         return false;

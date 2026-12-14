@@ -9,9 +9,11 @@ use App\Models\Student;
 use App\Models\Subject;
 use App\Models\SubjectKkm;
 use App\Models\TeacherAssignment;
+use App\Services\MasterData\MdmRepository;
 
 class AcademicGradeService
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
     /**
      * @return array{min: float, max: float, description: string|null}
      */
@@ -62,18 +64,35 @@ class AcademicGradeService
 
         // Tentukan jumlah mata pelajaran yang diharapkan berdasarkan penugasan kelas atau mapel aktif unit
         $expectedSubjectsCount = 0;
-        if ($student->classroom_id !== null) {
-            $expectedSubjectsCount = TeacherAssignment::query()
-                ->where('classroom_id', $student->classroom_id)
-                ->distinct('subject_id')
-                ->count('subject_id');
-        }
+        if ($this->mdmRepository->isLiveMode()) {
+            if ($student->classroom_id !== null) {
+                $expectedSubjectsCount = $this->mdmRepository->teacherAssignments()
+                    ->where('classroom_id', (int) $student->classroom_id)
+                    ->pluck('subject_id')
+                    ->unique()
+                    ->count();
+            }
 
-        if ($expectedSubjectsCount === 0) {
-            $expectedSubjectsCount = Subject::query()
-                ->where('education_unit_id', $student->education_unit_id)
-                ->where('is_active', true)
-                ->count();
+            if ($expectedSubjectsCount === 0) {
+                $expectedSubjectsCount = $this->mdmRepository->subjects()
+                    ->where('education_unit_id', (int) $student->education_unit_id)
+                    ->where('is_active', true)
+                    ->count();
+            }
+        } else {
+            if ($student->classroom_id !== null) {
+                $expectedSubjectsCount = TeacherAssignment::query()
+                    ->where('classroom_id', $student->classroom_id)
+                    ->distinct('subject_id')
+                    ->count('subject_id');
+            }
+
+            if ($expectedSubjectsCount === 0) {
+                $expectedSubjectsCount = Subject::query()
+                    ->where('education_unit_id', $student->education_unit_id)
+                    ->where('is_active', true)
+                    ->count();
+            }
         }
 
         $gradedCount = $grades->count();

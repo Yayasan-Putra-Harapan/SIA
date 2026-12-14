@@ -17,10 +17,12 @@ use App\Models\StudentProfileChangeRequest;
 use App\Services\AcademicAttendanceService;
 use App\Services\AcademicGradeService;
 use App\Services\DashboardSummaryService;
+use App\Services\MasterData\MdmRepository;
 use App\Services\ReportCardService;
 use App\Services\ScheduleService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -34,21 +36,17 @@ class DashboardController extends Controller
         private readonly AcademicAttendanceService $attendanceService,
         private readonly DashboardSummaryService $summaryService,
         private readonly ReportCardService $reportCardService,
-        private readonly ScheduleService $scheduleService
+        private readonly ScheduleService $scheduleService,
+        private readonly MdmRepository $mdmRepository
     ) {}
+
     public function index(Request $request): Response
     {
-        $student = $request->user()->student?->load([
-            'educationUnit',
-            'classroom',
-            'entryAcademicYear',
-            'guardian',
-            'profileChangeRequests',
-        ]);
+        $student = $this->resolveCurrentStudent($request);
 
         return Inertia::render('dashboards/siswa', [
             'student' => $student,
-            'photoUrl' => $student?->photo_path ? route('siswa.photo', $student->id) . '?v=' . $student->updated_at?->timestamp : null,
+            'photoUrl' => $this->resolvePhotoUrl($student),
             'profileChangeRequests' => $student?->profileChangeRequests?->take(8)->values() ?? [],
             'academicSummary' => $this->summaryService->forSiswa($student),
             'weeklySchedule' => $this->scheduleService->forSiswa($student),
@@ -57,7 +55,7 @@ class DashboardController extends Controller
 
     public function showProfile(Request $request, ?Student $student = null): Response
     {
-        $target = $student ?? $request->user()->student;
+        $target = $student ?? $this->resolveCurrentStudent($request);
 
         if ($target === null) {
             abort(403, 'Profil data siswa tidak ditemukan.');
@@ -65,31 +63,39 @@ class DashboardController extends Controller
 
         $this->authorize('view', $target);
 
-        $target->load([
-            'user:id,name,username,email',
-            'educationUnit',
-            'classroom',
-            'entryAcademicYear',
-            'guardian',
-            'profileChangeRequests',
-        ]);
+        if ($student !== null) {
+            $target->load('profileChangeRequests');
+            if (! $this->mdmRepository->isLiveMode()) {
+                $target->load([
+                    'user:id,name,username,email',
+                    'educationUnit',
+                    'classroom',
+                    'entryAcademicYear',
+                    'guardian',
+                ]);
+            }
+        }
 
         return Inertia::render('dashboards/siswa', [
             'student' => $target,
-            'photoUrl' => $target->photo_path ? route('siswa.photo', $target->id) . '?v=' . $target->updated_at?->timestamp : null,
+            'photoUrl' => $this->resolvePhotoUrl($target),
             'profileChangeRequests' => $target->profileChangeRequests->take(8)->values(),
         ]);
     }
 
     public function updateOwnProfile(StudentSelfUpdateRequest $request): RedirectResponse
     {
-        $student = $request->user()->student;
+        $student = $this->resolveCurrentStudent($request);
 
         if ($student === null) {
             abort(403, 'Profil data siswa tidak ditemukan.');
         }
 
         $validated = $request->validated();
+        if ($this->mdmRepository->isLiveMode()) {
+            return back()->with('success', 'Permintaan pembaruan kontak dicatat. Data induk siswa dikelola terpusat di MDM.');
+        }
+
         $photoPath = $student->photo_path;
 
         if ($request->hasFile('photo')) {
@@ -121,7 +127,7 @@ class DashboardController extends Controller
 
     public function requestProfileFix(Request $request): RedirectResponse
     {
-        $student = $request->user()->student;
+        $student = $this->resolveCurrentStudent($request);
 
         if ($student === null) {
             abort(403, 'Profil data siswa tidak ditemukan.');
@@ -156,23 +162,8 @@ class DashboardController extends Controller
 
     public function grades(Request $request): Response
     {
-        $student = $request->user()->student?->load([
-            'educationUnit:id,code,name,level',
-            'classroom:id,name,academic_year',
-        ]);
-
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                $student !== null,
-                fn ($q) => $q->where(function ($sub) use ($student): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $student->education_unit_id);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        $student = $this->resolveCurrentStudent($request);
+        $academicYears = $this->resolveAcademicYearsForStudent($student);
 
         $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
         $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
@@ -208,23 +199,8 @@ class DashboardController extends Controller
 
     public function attendance(Request $request): Response
     {
-        $student = $request->user()->student?->load([
-            'educationUnit:id,code,name,level',
-            'classroom:id,name,academic_year',
-        ]);
-
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                $student !== null,
-                fn ($q) => $q->where(function ($sub) use ($student): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $student->education_unit_id);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        $student = $this->resolveCurrentStudent($request);
+        $academicYears = $this->resolveAcademicYearsForStudent($student);
 
         $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
         $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
@@ -288,25 +264,8 @@ class DashboardController extends Controller
 
     public function reportCard(Request $request): Response
     {
-        $student = $request->user()->student?->load([
-            'educationUnit:id,code,name,level,address,phone',
-            'classroom:id,name,grade_level,academic_year,homeroom_teacher_id',
-            'classroom.homeroomTeacher:id,full_name',
-            'guardian',
-        ]);
-
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active,end_date')
-            ->when(
-                $student !== null,
-                fn ($q) => $q->where(function ($sub) use ($student): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $student->education_unit_id);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        $student = $this->resolveCurrentStudent($request);
+        $academicYears = $this->resolveAcademicYearsForStudent($student);
 
         $publishedCards = $student !== null
             ? ReportCard::query()
@@ -369,23 +328,8 @@ class DashboardController extends Controller
 
     public function extracurriculars(Request $request): Response
     {
-        $student = $request->user()->student?->load([
-            'educationUnit:id,code,name,level',
-            'classroom:id,name,academic_year',
-        ]);
-
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                $student !== null,
-                fn ($q) => $q->where(function ($sub) use ($student): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $student->education_unit_id);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        $student = $this->resolveCurrentStudent($request);
+        $academicYears = $this->resolveAcademicYearsForStudent($student);
 
         $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
         $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
@@ -393,13 +337,20 @@ class DashboardController extends Controller
         $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
         $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
 
-        $catalog = $student !== null
-            ? Extracurricular::query()
-                ->where('education_unit_id', $student->education_unit_id)
-                ->where('is_active', true)
-                ->orderBy('name')
-                ->get(['id', 'name', 'coach_name', 'description'])
-            : collect();
+        if ($student !== null) {
+            $catalog = $this->mdmRepository->isLiveMode()
+                ? $this->mdmRepository->extracurriculars()
+                    ->filter(fn (Extracurricular $e): bool => (int) $e->education_unit_id === (int) $student->education_unit_id && (bool) $e->is_active)
+                    ->sortBy('name')
+                    ->values()
+                : Extracurricular::query()
+                    ->where('education_unit_id', $student->education_unit_id)
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'coach_name', 'description']);
+        } else {
+            $catalog = collect();
+        }
 
         $myRecords = ($student !== null && $selectedYearId > 0 && $selectedSemesterId > 0)
             ? StudentExtracurricular::query()
@@ -425,7 +376,7 @@ class DashboardController extends Controller
 
     public function applyExtracurricular(Request $request): RedirectResponse
     {
-        $student = $request->user()->student;
+        $student = $this->resolveCurrentStudent($request);
 
         if ($student === null) {
             abort(403, 'Profil data siswa tidak ditemukan.');
@@ -438,14 +389,25 @@ class DashboardController extends Controller
             'participation_note' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $extracurricular = Extracurricular::query()
-            ->where('education_unit_id', $student->education_unit_id)
-            ->where('is_active', true)
-            ->findOrFail((int) $validated['extracurricular_id']);
+        if ($this->mdmRepository->isLiveMode()) {
+            $extracurricular = $this->mdmRepository->findExtracurricular((int) $validated['extracurricular_id']);
+            if ($extracurricular === null || (int) $extracurricular->education_unit_id !== (int) $student->education_unit_id || ! $extracurricular->is_active) {
+                abort(404);
+            }
+            $semester = $this->mdmRepository->findSemester((int) $validated['semester_id']);
+            if ($semester === null || (int) $semester->academic_year_id !== (int) $validated['academic_year_id']) {
+                abort(404);
+            }
+        } else {
+            $extracurricular = Extracurricular::query()
+                ->where('education_unit_id', $student->education_unit_id)
+                ->where('is_active', true)
+                ->findOrFail((int) $validated['extracurricular_id']);
 
-        Semester::query()
-            ->where('academic_year_id', (int) $validated['academic_year_id'])
-            ->findOrFail((int) $validated['semester_id']);
+            Semester::query()
+                ->where('academic_year_id', (int) $validated['academic_year_id'])
+                ->findOrFail((int) $validated['semester_id']);
+        }
 
         $existing = StudentExtracurricular::query()
             ->where('student_id', $student->id)
@@ -481,7 +443,7 @@ class DashboardController extends Controller
 
     public function cancelExtracurricular(Request $request, StudentExtracurricular $studentExtracurricular): RedirectResponse
     {
-        $student = $request->user()->student;
+        $student = $this->resolveCurrentStudent($request);
 
         if ($student === null || (int) $studentExtracurricular->student_id !== (int) $student->id) {
             abort(403, 'Anda tidak berhak membatalkan pendaftaran ekstrakurikuler ini.');
@@ -494,5 +456,63 @@ class DashboardController extends Controller
         $studentExtracurricular->delete();
 
         return back()->with('success', 'Pendaftaran ekstrakurikuler berhasil dibatalkan.');
+    }
+
+    private function resolveCurrentStudent(Request $request): ?Student
+    {
+        $student = $request->user()->resolveStudent();
+        if ($student === null) {
+            return null;
+        }
+
+        $student->load('profileChangeRequests');
+        if (! $this->mdmRepository->isLiveMode()) {
+            $student->load([
+                'educationUnit',
+                'classroom.homeroomTeacher',
+                'entryAcademicYear',
+                'guardian',
+            ]);
+        }
+
+        return $student;
+    }
+
+    /**
+     * @return Collection<int, AcademicYear>
+     */
+    private function resolveAcademicYearsForStudent(?Student $student): Collection
+    {
+        if ($this->mdmRepository->isLiveMode()) {
+            return $this->mdmRepository->academicYears()
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
+        }
+
+        return AcademicYear::query()
+            ->with('semesters:id,academic_year_id,type,name,is_active,end_date')
+            ->when(
+                $student !== null,
+                fn ($q) => $q->where(function ($sub) use ($student): void {
+                    $sub->whereNull('education_unit_id')
+                        ->orWhere('education_unit_id', $student->education_unit_id);
+                })
+            )
+            ->orderByDesc('is_active')
+            ->orderByDesc('name')
+            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+    }
+
+    private function resolvePhotoUrl(?Student $student): ?string
+    {
+        if ($student === null || blank($student->photo_path)) {
+            return null;
+        }
+
+        if (str_starts_with((string) $student->photo_path, 'http')) {
+            return (string) $student->photo_path;
+        }
+
+        return route('siswa.photo', $student->id) . '?v=' . $student->updated_at?->timestamp;
     }
 }

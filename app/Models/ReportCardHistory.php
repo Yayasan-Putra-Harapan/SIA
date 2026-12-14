@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ResolvesMdmRelations;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ReportCardHistory extends Model
 {
+    use ResolvesMdmRelations;
+
     public $timestamps = false;
 
     /**

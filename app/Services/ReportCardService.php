@@ -18,6 +18,7 @@ use App\Models\StudentExtracurricular;
 use App\Models\Subject;
 use App\Models\TeacherAssignment;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -26,7 +27,8 @@ class ReportCardService
 {
     public function __construct(
         private readonly AcademicGradeService $gradeService,
-        private readonly AcademicAttendanceService $attendanceService
+        private readonly AcademicAttendanceService $attendanceService,
+        private readonly MdmRepository $mdmRepository
     ) {}
 
     public function resolveTemplateForUnit(EducationUnit $unit): ReportCardTemplate
@@ -129,28 +131,43 @@ class ReportCardService
             ->keyBy('subject_id');
 
         // Mata pelajaran kelas diperoleh dari penugasan guru pada kelas terkait
-        $classroomSubjectIds = $classroom !== null
-            ? TeacherAssignment::query()
-                ->where('classroom_id', $classroom->id)
-                ->pluck('subject_id')
-                ->unique()
-                ->values()
-            : collect();
+        $classroomSubjectIds = collect();
+        if ($classroom !== null) {
+            $classroomSubjectIds = $this->mdmRepository->isLiveMode()
+                ? $this->mdmRepository->teacherAssignments()
+                    ->where('classroom_id', (int) $classroom->id)
+                    ->pluck('subject_id')
+                    ->unique()
+                    ->values()
+                : TeacherAssignment::query()
+                    ->where('classroom_id', $classroom->id)
+                    ->pluck('subject_id')
+                    ->unique()
+                    ->values();
+        }
 
         $templateConfigs = $template->templateSubjects->keyBy('subject_id');
 
         if ($classroomSubjectIds->isNotEmpty()) {
-            $eligibleIds = $classroomSubjectIds->merge($grades->keys())->unique()->values();
-            $subjects = Subject::query()
-                ->whereIn('id', $eligibleIds)
-                ->get(['id', 'education_unit_id', 'code', 'name', 'default_kkm', 'is_active'])
-                ->keyBy('id');
+            $eligibleIds = $classroomSubjectIds->merge($grades->keys())->map(static fn ($id): int => (int) $id)->unique()->values();
+            $subjects = $this->mdmRepository->isLiveMode()
+                ? $this->mdmRepository->subjects()
+                    ->whereIn('id', $eligibleIds->all())
+                    ->keyBy('id')
+                : Subject::query()
+                    ->whereIn('id', $eligibleIds)
+                    ->get(['id', 'education_unit_id', 'code', 'name', 'default_kkm', 'is_active'])
+                    ->keyBy('id');
         } else {
             // Jika kelas belum memiliki penugasan guru, gunakan mata pelajaran aktif unit + nilai yang sudah ada
-            $unitSubjects = Subject::query()
-                ->where('education_unit_id', $student->education_unit_id)
-                ->where('is_active', true)
-                ->get(['id', 'education_unit_id', 'code', 'name', 'default_kkm', 'is_active']);
+            $unitSubjects = $this->mdmRepository->isLiveMode()
+                ? $this->mdmRepository->subjects()
+                    ->where('education_unit_id', (int) $student->education_unit_id)
+                    ->where('is_active', true)
+                : Subject::query()
+                    ->where('education_unit_id', $student->education_unit_id)
+                    ->where('is_active', true)
+                    ->get(['id', 'education_unit_id', 'code', 'name', 'default_kkm', 'is_active']);
 
             $subjects = $unitSubjects->keyBy('id');
             foreach ($grades as $grade) {
@@ -786,10 +803,16 @@ class ReportCardService
             }
 
             // Sinkronkan urutan & pengelompokan mata pelajaran unit
-            $validSubjectIds = Subject::query()
-                ->where('education_unit_id', $unit->id)
-                ->pluck('id')
-                ->all();
+            $validSubjectIds = $this->mdmRepository->isLiveMode()
+                ? $this->mdmRepository->subjects()
+                    ->where('education_unit_id', (int) $unit->id)
+                    ->pluck('id')
+                    ->map(static fn ($id): int => (int) $id)
+                    ->all()
+                : Subject::query()
+                    ->where('education_unit_id', $unit->id)
+                    ->pluck('id')
+                    ->all();
 
             $target->templateSubjects()->delete();
 

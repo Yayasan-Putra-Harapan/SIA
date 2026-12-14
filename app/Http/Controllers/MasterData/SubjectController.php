@@ -9,15 +9,19 @@ use App\Http\Requests\MasterData\UpsertSubjectKkmRequest;
 use App\Models\AcademicYear;
 use App\Models\Subject;
 use App\Models\SubjectKkm;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class SubjectController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', Subject::class);
@@ -28,36 +32,78 @@ class SubjectController extends Controller
         $unitId = (string) $request->string('education_unit_id');
         $status = (string) $request->string('status');
 
-        $query = Subject::query()
-            ->with([
-                'educationUnit:id,code,name',
-                'kkmHistories' => fn ($kkmQuery) => $kkmQuery->with('academicYear:id,name,is_active')->orderByDesc('academic_year_id'),
-            ])
-            ->withCount(['teacherAssignments', 'kkmHistories'])
-            ->orderBy('education_unit_id')
-            ->orderBy('name');
+        if ($this->mdmRepository->isLiveMode()) {
+            $assignmentsBySubject = $this->mdmRepository->teacherAssignments()->groupBy('subject_id');
+            $kkmsBySubject = SubjectKkm::query()
+                ->with('academicYear:id,name,is_active')
+                ->orderByDesc('academic_year_id')
+                ->get()
+                ->groupBy('subject_id');
 
-        if (! $isFoundationAdmin) {
-            $query->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($unitId !== '' && $unitId !== 'all') {
-            $query->where('education_unit_id', (int) $unitId);
-        }
+            $items = $this->mdmRepository->subjects()
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitId !== '' && $unitId !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitId))
+                ->when($search !== '', function ($c) use ($search) {
+                    $needle = mb_strtolower($search);
 
-        if ($search !== '') {
-            $query->where(function ($subQuery) use ($search): void {
-                $subQuery->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%");
-            });
-        }
+                    return $c->filter(fn (Subject $s): bool => str_contains(mb_strtolower((string) $s->name), $needle)
+                        || str_contains(mb_strtolower((string) $s->code), $needle));
+                })
+                ->when($status === 'active', fn ($c) => $c->where('is_active', true))
+                ->when($status === 'inactive', fn ($c) => $c->where('is_active', false))
+                ->map(function (Subject $s) use ($assignmentsBySubject, $kkmsBySubject): Subject {
+                    $subjectKkms = $kkmsBySubject->get($s->id, collect());
+                    $s->setRelation('kkmHistories', $subjectKkms);
+                    $s->setAttribute('teacher_assignments_count', $assignmentsBySubject->get($s->id, collect())->count());
+                    $s->setAttribute('kkm_histories_count', $subjectKkms->count());
 
-        if ($status === 'active') {
-            $query->where('is_active', true);
-        } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
+                    return $s;
+                })
+                ->sortBy(fn (Subject $s): string => sprintf('%04d-%s', (int) $s->education_unit_id, (string) $s->name))
+                ->values();
+
+            $page = max(1, $request->integer('page', 1));
+            $subjects = new LengthAwarePaginator(
+                $items->forPage($page, 10)->values(),
+                $items->count(),
+                10,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+        } else {
+            $query = Subject::query()
+                ->with([
+                    'educationUnit:id,code,name',
+                    'kkmHistories' => fn ($kkmQuery) => $kkmQuery->with('academicYear:id,name,is_active')->orderByDesc('academic_year_id'),
+                ])
+                ->withCount(['teacherAssignments', 'kkmHistories'])
+                ->orderBy('education_unit_id')
+                ->orderBy('name');
+
+            if (! $isFoundationAdmin) {
+                $query->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($unitId !== '' && $unitId !== 'all') {
+                $query->where('education_unit_id', (int) $unitId);
+            }
+
+            if ($search !== '') {
+                $query->where(function ($subQuery) use ($search): void {
+                    $subQuery->where('name', 'like', "%{$search}%")
+                        ->orWhere('code', 'like', "%{$search}%");
+                });
+            }
+
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'inactive') {
+                $query->where('is_active', false);
+            }
+
+            $subjects = $query->paginate(10)->withQueryString();
         }
 
         return Inertia::render('master-data/subjects/index', [
-            'subjects' => $query->paginate(10)->withQueryString(),
+            'subjects' => $subjects,
             'units' => MasterDataScope::accessibleUnits($user),
             'filters' => [
                 'search' => $search,
@@ -125,10 +171,20 @@ class SubjectController extends Controller
     {
         $this->authorize('view', $subject);
 
-        $subject->load([
-            'educationUnit:id,code,name',
-            'kkmHistories' => fn ($query) => $query->with('academicYear:id,name,is_active')->orderByDesc('academic_year_id'),
-        ])->loadCount('teacherAssignments');
+        if ($this->mdmRepository->isLiveMode()) {
+            $subject->load([
+                'kkmHistories' => fn ($query) => $query->with('academicYear:id,name,is_active')->orderByDesc('academic_year_id'),
+            ]);
+            $subject->setAttribute(
+                'teacher_assignments_count',
+                $this->mdmRepository->teacherAssignments()->where('subject_id', (int) $subject->id)->count()
+            );
+        } else {
+            $subject->load([
+                'educationUnit:id,code,name',
+                'kkmHistories' => fn ($query) => $query->with('academicYear:id,name,is_active')->orderByDesc('academic_year_id'),
+            ])->loadCount('teacherAssignments');
+        }
 
         return Inertia::render('master-data/subjects/show', [
             'subject' => $subject,
@@ -176,7 +232,10 @@ class SubjectController extends Controller
     public function upsertKkm(UpsertSubjectKkmRequest $request, Subject $subject): RedirectResponse
     {
         $validated = $request->validated();
-        $academicYear = AcademicYear::query()->findOrFail((int) $validated['academic_year_id']);
+        $isLive = $this->mdmRepository->isLiveMode();
+        $academicYear = $isLive
+            ? ($this->mdmRepository->findAcademicYear((int) $validated['academic_year_id']) ?? abort(404))
+            : AcademicYear::query()->findOrFail((int) $validated['academic_year_id']);
 
         if (
             $academicYear->education_unit_id !== null
@@ -197,7 +256,7 @@ class SubjectController extends Controller
             ]
         );
 
-        if ($academicYear->is_active) {
+        if ($academicYear->is_active && ! $isLive) {
             $subject->update(['default_kkm' => (float) $validated['kkm']]);
         }
 

@@ -8,14 +8,18 @@ use App\Http\Requests\MasterData\StoreTeacherRequest;
 use App\Http\Requests\MasterData\UpdateTeacherRequest;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class TeacherController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', Teacher::class);
@@ -26,37 +30,77 @@ class TeacherController extends Controller
         $unitId = (string) $request->string('education_unit_id');
         $status = (string) $request->string('status');
 
-        $query = Teacher::query()
-            ->with([
-                'educationUnit:id,code,name',
-                'user:id,name,username,email',
-            ])
-            ->withCount(['assignments', 'homeroomClassrooms'])
-            ->orderBy('full_name');
+        if ($this->mdmRepository->isLiveMode()) {
+            $assignmentsByTeacher = $this->mdmRepository->teacherAssignments()->groupBy('teacher_id');
+            $homeroomsByTeacher = $this->mdmRepository->classrooms()
+                ->whereNotNull('homeroom_teacher_id')
+                ->groupBy('homeroom_teacher_id');
 
-        if (! $isFoundationAdmin) {
-            $query->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($unitId !== '' && $unitId !== 'all') {
-            $query->where('education_unit_id', (int) $unitId);
-        }
+            $items = $this->mdmRepository->teachers()
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitId !== '' && $unitId !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitId))
+                ->when($search !== '', function ($c) use ($search) {
+                    $needle = mb_strtolower($search);
 
-        if ($search !== '') {
-            $query->where(function ($subQuery) use ($search): void {
-                $subQuery->where('full_name', 'like', "%{$search}%")
-                    ->orWhere('nip', 'like', "%{$search}%")
-                    ->orWhere('nuptk', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
-            });
-        }
+                    return $c->filter(fn (Teacher $t): bool => str_contains(mb_strtolower((string) $t->full_name), $needle)
+                        || str_contains(mb_strtolower((string) $t->nip), $needle)
+                        || str_contains(mb_strtolower((string) $t->nuptk), $needle)
+                        || str_contains(mb_strtolower((string) $t->email), $needle));
+                })
+                ->when($status === 'active', fn ($c) => $c->where('is_active', true))
+                ->when($status === 'inactive', fn ($c) => $c->where('is_active', false))
+                ->map(function (Teacher $t) use ($assignmentsByTeacher, $homeroomsByTeacher): Teacher {
+                    $t->setAttribute('assignments_count', $assignmentsByTeacher->get($t->id, collect())->count());
+                    $t->setAttribute('homeroom_classrooms_count', $homeroomsByTeacher->get($t->id, collect())->count());
 
-        if ($status === 'active') {
-            $query->where('is_active', true);
-        } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
+                    return $t;
+                })
+                ->sortBy('full_name')
+                ->values();
+
+            $page = max(1, $request->integer('page', 1));
+            $teachers = new LengthAwarePaginator(
+                $items->forPage($page, 10)->values(),
+                $items->count(),
+                10,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+        } else {
+            $query = Teacher::query()
+                ->with([
+                    'educationUnit:id,code,name',
+                    'user:id,name,username,email',
+                ])
+                ->withCount(['assignments', 'homeroomClassrooms'])
+                ->orderBy('full_name');
+
+            if (! $isFoundationAdmin) {
+                $query->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($unitId !== '' && $unitId !== 'all') {
+                $query->where('education_unit_id', (int) $unitId);
+            }
+
+            if ($search !== '') {
+                $query->where(function ($subQuery) use ($search): void {
+                    $subQuery->where('full_name', 'like', "%{$search}%")
+                        ->orWhere('nip', 'like', "%{$search}%")
+                        ->orWhere('nuptk', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+            }
+
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'inactive') {
+                $query->where('is_active', false);
+            }
+
+            $teachers = $query->paginate(10)->withQueryString();
         }
 
         return Inertia::render('master-data/teachers/index', [
-            'teachers' => $query->paginate(10)->withQueryString(),
+            'teachers' => $teachers,
             'units' => MasterDataScope::accessibleUnits($user),
             'filters' => [
                 'search' => $search,
@@ -106,13 +150,15 @@ class TeacherController extends Controller
     {
         $this->authorize('view', $teacher);
 
-        $teacher->load([
-            'educationUnit:id,code,name',
-            'user:id,name,username,email',
-            'assignments.classroom:id,name,academic_year',
-            'assignments.subject:id,code,name',
-            'homeroomClassrooms:id,name,academic_year',
-        ]);
+        if (! $this->mdmRepository->isLiveMode()) {
+            $teacher->load([
+                'educationUnit:id,code,name',
+                'user:id,name,username,email',
+                'assignments.classroom:id,name,academic_year',
+                'assignments.subject:id,code,name',
+                'homeroomClassrooms:id,name,academic_year',
+            ]);
+        }
 
         return Inertia::render('master-data/teachers/show', [
             'teacher' => $teacher,

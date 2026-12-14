@@ -4,7 +4,9 @@ namespace App\Support;
 
 use App\Enums\UserRole;
 use App\Models\Attendance;
+use App\Models\Student;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -36,7 +38,7 @@ class AttendanceQueryBuilder
         } elseif ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
             $query->where('education_unit_id', $user->education_unit_id ?? 0);
         } elseif ($user->hasRole(UserRole::GURU)) {
-            $classroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
+            $classroomIds = $user->assignedClassroomIds();
             $query->whereIn('classroom_id', $classroomIds !== [] ? $classroomIds : [0]);
         } else {
             abort(403, 'Anda tidak memiliki hak akses ke daftar absensi.');
@@ -44,10 +46,23 @@ class AttendanceQueryBuilder
 
         $search = trim((string) $request->string('search'));
         if ($search !== '') {
-            $query->whereHas('student', function (Builder $studentQuery) use ($search): void {
-                $studentQuery->where('full_name', 'like', "%{$search}%")
-                    ->orWhere('nis', 'like', "%{$search}%");
-            });
+            $repo = app(MdmRepository::class);
+            if ($repo->isLiveMode()) {
+                $needle = mb_strtolower($search);
+                $matchingIds = $repo->students()
+                    ->filter(fn (Student $s): bool => str_contains(mb_strtolower((string) $s->full_name), $needle)
+                        || str_contains(mb_strtolower((string) $s->nis), $needle)
+                        || str_contains(mb_strtolower((string) $s->nisn), $needle))
+                    ->pluck('id')
+                    ->map(static fn ($id): int => (int) $id)
+                    ->all();
+                $query->whereIn('student_id', $matchingIds !== [] ? $matchingIds : [0]);
+            } else {
+                $query->whereHas('student', function (Builder $studentQuery) use ($search): void {
+                    $studentQuery->where('full_name', 'like', "%{$search}%")
+                        ->orWhere('nis', 'like', "%{$search}%");
+                });
+            }
         }
 
         $classroomId = (string) $request->string('classroom_id');

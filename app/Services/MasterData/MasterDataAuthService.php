@@ -10,7 +10,7 @@ class MasterDataAuthService
 {
     public function __construct(
         private readonly MasterDataApiService $apiService,
-        private readonly MasterDataSyncService $syncService,
+        private readonly MdmRepository $repository,
     ) {}
 
     /**
@@ -53,7 +53,7 @@ class MasterDataAuthService
             ]);
         }
 
-        if ($this->syncService->resolveLocalRoleName($mdmUser) === null) {
+        if ($this->repository->resolveLocalRoleName($mdmUser) === null) {
             if (is_string($result['token']) && $result['token'] !== '') {
                 $this->apiService->logoutUserToken($result['token']);
             }
@@ -63,21 +63,26 @@ class MasterDataAuthService
             ]);
         }
 
-        $localUser = $this->syncService->upsertMdmUser($mdmUser, [], $password);
+        $hydratedUser = $this->repository->hydrateUserFromPayload($mdmUser);
 
-        if (! $localUser || ! $localUser->is_active) {
+        if (! $hydratedUser || ! $hydratedUser->is_active) {
             throw ValidationException::withMessages([
-                'login' => 'Akun tidak dapat disinkronkan atau berstatus nonaktif.',
+                'login' => 'Akun tidak dapat dimuat atau berstatus nonaktif.',
             ]);
         }
 
-        Auth::login($localUser, $remember);
+        session([
+            'mdm_auth_user' => $mdmUser,
+            'mdm_auth_is_local' => false,
+        ]);
 
         if (is_string($result['token']) && $result['token'] !== '') {
             session(['mdm_user_token' => $result['token']]);
         }
 
-        return $localUser;
+        Auth::login($hydratedUser, $remember);
+
+        return $hydratedUser;
     }
 
     private function attemptLocalOnlyLogin(string $login, string $password, bool $remember): ?User
@@ -102,6 +107,11 @@ class MasterDataAuthService
         if (! Auth::attempt($credentials, $remember)) {
             return null;
         }
+
+        session([
+            'mdm_auth_is_local' => true,
+        ]);
+        session()->forget(['mdm_auth_user', 'mdm_user_token']);
 
         /** @var User|null $authenticated */
         $authenticated = Auth::user();

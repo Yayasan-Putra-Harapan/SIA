@@ -7,6 +7,7 @@ use App\Models\Classroom;
 use App\Models\Semester;
 use App\Models\Student;
 use App\Models\StudentRiskAssessment;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -20,16 +21,22 @@ class ExecuteRiskAnalysisRequest extends FormRequest
             return false;
         }
 
+        $repo = app(MdmRepository::class);
+        $isLive = $repo->isLiveMode();
         $scope = (string) $this->input('scope_type');
         $unitId = $this->filled('education_unit_id') ? (int) $this->input('education_unit_id') : null;
         $classroomId = $this->filled('classroom_id') ? (int) $this->input('classroom_id') : null;
 
         if ($classroomId !== null && $unitId === null) {
-            $unitId = Classroom::query()->whereKey($classroomId)->value('education_unit_id');
+            $unitId = $isLive
+                ? $repo->findClassroom($classroomId)?->education_unit_id
+                : Classroom::query()->whereKey($classroomId)->value('education_unit_id');
         }
 
         if ($this->filled('student_id')) {
-            $student = Student::query()->find((int) $this->input('student_id'));
+            $student = $isLive
+                ? $repo->findStudent((int) $this->input('student_id'))
+                : Student::query()->find((int) $this->input('student_id'));
             if ($student !== null) {
                 $unitId ??= $student->education_unit_id;
                 $classroomId ??= $student->classroom_id;
@@ -72,10 +79,16 @@ class ExecuteRiskAnalysisRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                $semester = Semester::query()
-                    ->whereKey((int) $this->input('semester_id'))
-                    ->where('academic_year_id', (int) $this->input('academic_year_id'))
-                    ->exists();
+                $repo = app(MdmRepository::class);
+                if ($repo->isLiveMode()) {
+                    $sem = $repo->findSemester((int) $this->input('semester_id'));
+                    $semester = $sem !== null && (int) $sem->academic_year_id === (int) $this->input('academic_year_id');
+                } else {
+                    $semester = Semester::query()
+                        ->whereKey((int) $this->input('semester_id'))
+                        ->where('academic_year_id', (int) $this->input('academic_year_id'))
+                        ->exists();
+                }
 
                 if (! $semester) {
                     $validator->errors()->add('semester_id', 'Semester tidak terhubung dengan tahun ajaran yang dipilih.');

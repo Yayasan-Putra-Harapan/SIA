@@ -45,6 +45,7 @@ class AuthenticatedSessionController extends Controller
     public function destroy(Request $request, MasterDataApiService $apiService): RedirectResponse
     {
         $mdmToken = $request->session()->pull('mdm_user_token');
+        $request->session()->forget(['mdm_auth_user', 'mdm_auth_is_local']);
         if (is_string($mdmToken) && $mdmToken !== '') {
             $apiService->logoutUserToken($mdmToken);
         }

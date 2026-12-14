@@ -8,15 +8,20 @@ use App\Http\Requests\MasterData\StoreSemesterRequest;
 use App\Http\Requests\MasterData\UpdateAcademicYearRequest;
 use App\Models\AcademicYear;
 use App\Models\Semester;
+use App\Models\SubjectKkm;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class AcademicYearController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', AcademicYear::class);
@@ -27,41 +32,80 @@ class AcademicYearController extends Controller
         $unitFilter = (string) $request->string('education_unit_id');
         $status = (string) $request->string('status');
 
-        $query = AcademicYear::query()
-            ->with([
-                'educationUnit:id,code,name',
-                'semesters' => fn ($semesterQuery) => $semesterQuery->orderBy('type'),
-            ])
-            ->withCount(['classrooms', 'subjectKkms'])
-            ->orderByDesc('is_active')
-            ->orderByDesc('name');
+        if ($this->mdmRepository->isLiveMode()) {
+            $classesByYear = $this->mdmRepository->classrooms()->groupBy('academic_year_id');
+            $kkmsByYear = SubjectKkm::query()
+                ->selectRaw('academic_year_id, COUNT(*) as agg_count')
+                ->groupBy('academic_year_id')
+                ->pluck('agg_count', 'academic_year_id');
 
-        if (! $isFoundationAdmin) {
-            $unitId = $user->education_unit_id ?? 0;
-            $query->where(function ($subQuery) use ($unitId): void {
-                $subQuery->whereNull('education_unit_id')
-                    ->orWhere('education_unit_id', $unitId);
-            });
-        }
+            $items = $this->mdmRepository->academicYears()
+                ->when(! $isFoundationAdmin, function ($c) use ($user) {
+                    $unitId = (int) ($user->education_unit_id ?? 0);
 
-        if ($search !== '') {
-            $query->where('name', 'like', "%{$search}%");
-        }
+                    return $c->filter(fn (AcademicYear $y): bool => $y->education_unit_id === null || (int) $y->education_unit_id === $unitId);
+                })
+                ->when($search !== '', fn ($c) => $c->filter(fn (AcademicYear $y): bool => str_contains(mb_strtolower((string) $y->name), mb_strtolower($search))))
+                ->when($unitFilter === 'global', fn ($c) => $c->whereNull('education_unit_id'))
+                ->when($unitFilter !== '' && $unitFilter !== 'all' && $unitFilter !== 'global', fn ($c) => $c->where('education_unit_id', (int) $unitFilter))
+                ->when($status === 'active', fn ($c) => $c->where('is_active', true))
+                ->when($status === 'inactive', fn ($c) => $c->where('is_active', false))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values()
+                ->map(function (AcademicYear $y) use ($classesByYear, $kkmsByYear): AcademicYear {
+                    $y->setAttribute('classrooms_count', $classesByYear->get($y->id, collect())->count());
+                    $y->setAttribute('subject_kkms_count', (int) ($kkmsByYear[$y->id] ?? 0));
 
-        if ($unitFilter === 'global') {
-            $query->whereNull('education_unit_id');
-        } elseif ($unitFilter !== '' && $unitFilter !== 'all') {
-            $query->where('education_unit_id', (int) $unitFilter);
-        }
+                    return $y;
+                });
 
-        if ($status === 'active') {
-            $query->where('is_active', true);
-        } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
+            $page = max(1, $request->integer('page', 1));
+            $academicYears = new LengthAwarePaginator(
+                $items->forPage($page, 10)->values(),
+                $items->count(),
+                10,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+        } else {
+            $query = AcademicYear::query()
+                ->with([
+                    'educationUnit:id,code,name',
+                    'semesters' => fn ($semesterQuery) => $semesterQuery->orderBy('type'),
+                ])
+                ->withCount(['classrooms', 'subjectKkms'])
+                ->orderByDesc('is_active')
+                ->orderByDesc('name');
+
+            if (! $isFoundationAdmin) {
+                $unitId = $user->education_unit_id ?? 0;
+                $query->where(function ($subQuery) use ($unitId): void {
+                    $subQuery->whereNull('education_unit_id')
+                        ->orWhere('education_unit_id', $unitId);
+                });
+            }
+
+            if ($search !== '') {
+                $query->where('name', 'like', "%{$search}%");
+            }
+
+            if ($unitFilter === 'global') {
+                $query->whereNull('education_unit_id');
+            } elseif ($unitFilter !== '' && $unitFilter !== 'all') {
+                $query->where('education_unit_id', (int) $unitFilter);
+            }
+
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'inactive') {
+                $query->where('is_active', false);
+            }
+
+            $academicYears = $query->paginate(10)->withQueryString();
         }
 
         return Inertia::render('master-data/academic-years/index', [
-            'academicYears' => $query->paginate(10)->withQueryString(),
+            'academicYears' => $academicYears,
             'units' => MasterDataScope::accessibleUnits($user),
             'filters' => [
                 'search' => $search,

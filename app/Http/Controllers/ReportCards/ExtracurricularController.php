@@ -12,6 +12,7 @@ use App\Models\ReportCard;
 use App\Models\Semester;
 use App\Models\Student;
 use App\Models\StudentExtracurricular;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,8 @@ use Inertia\Response;
 
 class ExtracurricularController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', ReportCard::class);
@@ -28,54 +31,99 @@ class ExtracurricularController extends Controller
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
         $isGuru = $user->hasRole(UserRole::GURU);
         $units = MasterDataScope::accessibleUnits($user);
+        $isLive = $this->mdmRepository->isLiveMode();
 
         $selectedUnitId = $isFoundationAdmin
             ? ($request->integer('education_unit_id') ?: ($units->firstWhere('code', 'SMP')?->id ?? $units->first()?->id ?? 0))
             : ($user->education_unit_id ?? 0);
 
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                ! $isFoundationAdmin,
-                fn ($q) => $q->where(function ($sub) use ($user): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        if ($isLive) {
+            $academicYears = $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) ($user->education_unit_id ?? 0))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
 
-        $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
-        $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
-        $selectedYear = $academicYears->firstWhere('id', $selectedYearId);
-        $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
-        $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
+            $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+            $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
+            $selectedYear = $academicYears->firstWhere('id', $selectedYearId);
+            $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
+            $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
 
-        $assignedClassroomIds = $isGuru
-            ? ($user->teacher?->assignments()->pluck('classroom_id')->unique()->values()->all() ?? [])
-            : [];
+            $assignedClassroomIds = $isGuru ? $user->assignedClassroomIds() : [];
 
-        $classrooms = Classroom::query()
-            ->where('education_unit_id', $selectedUnitId ?: 0)
-            ->when($isGuru, fn ($q) => $q->whereIn('id', $assignedClassroomIds ?: [0]))
-            ->orderBy('name')
-            ->get(['id', 'name', 'academic_year']);
+            $classrooms = $this->mdmRepository->classrooms()
+                ->where('education_unit_id', (int) ($selectedUnitId ?: 0))
+                ->when($isGuru, fn ($c) => $c->whereIn('id', $assignedClassroomIds ?: [0]))
+                ->sortBy('name')
+                ->values();
 
-        $selectedClassroomId = $request->integer('classroom_id') ?: ($classrooms->first()?->id ?? 0);
+            $selectedClassroomId = $request->integer('classroom_id') ?: ($classrooms->first()?->id ?? 0);
 
-        $students = Student::query()
-            ->where('education_unit_id', $selectedUnitId ?: 0)
-            ->where('status', StudentStatus::AKTIF->value)
-            ->when($selectedClassroomId > 0, fn ($q) => $q->where('classroom_id', $selectedClassroomId))
-            ->when($isGuru, fn ($q) => $q->whereIn('classroom_id', $assignedClassroomIds ?: [0]))
-            ->orderBy('full_name')
-            ->get(['id', 'nis', 'full_name', 'classroom_id']);
+            $students = $this->mdmRepository->students()
+                ->where('education_unit_id', (int) ($selectedUnitId ?: 0))
+                ->where('status', StudentStatus::AKTIF->value)
+                ->when($selectedClassroomId > 0, fn ($c) => $c->where('classroom_id', $selectedClassroomId))
+                ->when($isGuru, fn ($c) => $c->whereIn('classroom_id', $assignedClassroomIds ?: [0]))
+                ->sortBy('full_name')
+                ->values();
 
-        $extracurriculars = Extracurricular::query()
-            ->where('education_unit_id', $selectedUnitId ?: 0)
-            ->orderBy('name')
-            ->get();
+            $extracurriculars = $this->mdmRepository->extracurriculars()
+                ->where('education_unit_id', (int) ($selectedUnitId ?: 0))
+                ->sortBy('name')
+                ->values();
+
+            $classroomStudentIds = ($selectedClassroomId > 0 && $request->filled('classroom_id'))
+                ? $students->pluck('id')->all()
+                : null;
+        } else {
+            $academicYears = AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->where(function ($sub) use ($user): void {
+                        $sub->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                    })
+                )
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
+
+            $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+            $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
+            $selectedYear = $academicYears->firstWhere('id', $selectedYearId);
+            $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
+            $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
+
+            $assignedClassroomIds = $isGuru
+                ? ($user->teacher?->assignments()->pluck('classroom_id')->unique()->values()->all() ?? [])
+                : [];
+
+            $classrooms = Classroom::query()
+                ->where('education_unit_id', $selectedUnitId ?: 0)
+                ->when($isGuru, fn ($q) => $q->whereIn('id', $assignedClassroomIds ?: [0]))
+                ->orderBy('name')
+                ->get(['id', 'name', 'academic_year']);
+
+            $selectedClassroomId = $request->integer('classroom_id') ?: ($classrooms->first()?->id ?? 0);
+
+            $students = Student::query()
+                ->where('education_unit_id', $selectedUnitId ?: 0)
+                ->where('status', StudentStatus::AKTIF->value)
+                ->when($selectedClassroomId > 0, fn ($q) => $q->where('classroom_id', $selectedClassroomId))
+                ->when($isGuru, fn ($q) => $q->whereIn('classroom_id', $assignedClassroomIds ?: [0]))
+                ->orderBy('full_name')
+                ->get(['id', 'nis', 'full_name', 'classroom_id']);
+
+            $extracurriculars = Extracurricular::query()
+                ->where('education_unit_id', $selectedUnitId ?: 0)
+                ->orderBy('name')
+                ->get();
+
+            $classroomStudentIds = ($selectedClassroomId > 0 && $request->filled('classroom_id'))
+                ? $students->pluck('id')->all()
+                : null;
+        }
 
         $recordsQuery = ($selectedYearId > 0 && $selectedSemesterId > 0)
             ? StudentExtracurricular::query()
@@ -88,8 +136,8 @@ class ExtracurricularController extends Controller
                 ->where('education_unit_id', $selectedUnitId ?: 0)
                 ->where('academic_year_id', $selectedYearId)
                 ->where('semester_id', $selectedSemesterId)
-                ->when($selectedClassroomId > 0 && $request->filled('classroom_id'), function ($q) use ($selectedClassroomId): void {
-                    $q->whereHas('student', fn ($sq) => $sq->where('classroom_id', $selectedClassroomId));
+                ->when($classroomStudentIds !== null, function ($q) use ($classroomStudentIds): void {
+                    $q->whereIn('student_id', $classroomStudentIds !== [] ? $classroomStudentIds : [0]);
                 })
                 ->when(
                     $request->filled('status') && in_array($request->string('status')->value(), ['pending', 'approved', 'rejected'], true),
@@ -190,18 +238,27 @@ class ExtracurricularController extends Controller
             'coach_name_override' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $student = Student::query()->findOrFail((int) $validated['student_id']);
-        $extracurricular = Extracurricular::query()->findOrFail((int) $validated['extracurricular_id']);
+        if ($this->mdmRepository->isLiveMode()) {
+            $student = $this->mdmRepository->findStudent((int) $validated['student_id']) ?? abort(404);
+            $extracurricular = $this->mdmRepository->findExtracurricular((int) $validated['extracurricular_id']) ?? abort(404);
+            $semester = $this->mdmRepository->findSemester((int) $validated['semester_id']);
+            if ($semester === null || (int) $semester->academic_year_id !== (int) $validated['academic_year_id']) {
+                abort(404);
+            }
+        } else {
+            $student = Student::query()->findOrFail((int) $validated['student_id']);
+            $extracurricular = Extracurricular::query()->findOrFail((int) $validated['extracurricular_id']);
+
+            Semester::query()
+                ->where('academic_year_id', (int) $validated['academic_year_id'])
+                ->findOrFail((int) $validated['semester_id']);
+        }
 
         if ((int) $student->education_unit_id !== (int) $extracurricular->education_unit_id) {
             abort(422, 'Ekstrakurikuler harus berasal dari unit pendidikan yang sama dengan siswa.');
         }
 
         $this->authorize('manageExtracurricular', [ReportCard::class, (int) $student->education_unit_id]);
-
-        Semester::query()
-            ->where('academic_year_id', (int) $validated['academic_year_id'])
-            ->findOrFail((int) $validated['semester_id']);
 
         StudentExtracurricular::updateOrCreate(
             [

@@ -3,14 +3,19 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Models\Concerns\ResolvesMdmRelations;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 
 class User extends Authenticatable
 {
+    use ResolvesMdmRelations;
+
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable;
 
@@ -149,6 +154,64 @@ class User extends Authenticatable
         return false;
     }
 
+    public function resolveTeacher(): ?Teacher
+    {
+        if ($this->relationLoaded('teacher')) {
+            return $this->getRelation('teacher');
+        }
+
+        $repo = app(MdmRepository::class);
+        if ($repo->isLiveMode()) {
+            $teacher = $repo->findTeacherByUserId((int) $this->id);
+            $this->setRelation('teacher', $teacher);
+
+            return $teacher;
+        }
+
+        return $this->teacher;
+    }
+
+    public function resolveStudent(): ?Student
+    {
+        if ($this->relationLoaded('student')) {
+            return $this->getRelation('student');
+        }
+
+        $repo = app(MdmRepository::class);
+        if ($repo->isLiveMode()) {
+            $student = $repo->findStudentByUserId((int) $this->id);
+            $this->setRelation('student', $student);
+
+            return $student;
+        }
+
+        return $this->student;
+    }
+
+    /**
+     * @return Collection<int, TeacherAssignment>
+     */
+    public function resolveTeacherAssignments(): Collection
+    {
+        $teacher = $this->resolveTeacher();
+        if ($teacher === null) {
+            return collect();
+        }
+
+        $repo = app(MdmRepository::class);
+        if ($repo->isLiveMode()) {
+            if ($teacher->relationLoaded('assignments')) {
+                return $teacher->getRelation('assignments');
+            }
+
+            return $repo->teacherAssignments()
+                ->where('teacher_id', (int) $teacher->id)
+                ->values();
+        }
+
+        return $teacher->assignments()->get(['id', 'teacher_id', 'classroom_id', 'subject_id', 'is_homeroom']);
+    }
+
     /**
      * Daftar ID kelas yang diampu oleh Guru (penugasan mata pelajaran maupun wali kelas).
      *
@@ -156,21 +219,28 @@ class User extends Authenticatable
      */
     public function assignedClassroomIds(): array
     {
-        $teacher = $this->teacher;
+        $teacher = $this->resolveTeacher();
         if ($teacher === null) {
             return [];
         }
 
-        $assignmentIds = $teacher->assignments()
+        $assignmentIds = $this->resolveTeacherAssignments()
             ->pluck('classroom_id')
             ->map(static fn ($id): int => (int) $id)
             ->all();
 
-        $homeroomIds = Classroom::query()
-            ->where('homeroom_teacher_id', $teacher->id)
-            ->pluck('id')
-            ->map(static fn ($id): int => (int) $id)
-            ->all();
+        $repo = app(MdmRepository::class);
+        $homeroomIds = $repo->isLiveMode()
+            ? $repo->classrooms()
+                ->where('homeroom_teacher_id', (int) $teacher->id)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all()
+            : Classroom::query()
+                ->where('homeroom_teacher_id', $teacher->id)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
 
         return array_values(array_unique(array_merge($assignmentIds, $homeroomIds)));
     }
@@ -182,6 +252,13 @@ class User extends Authenticatable
         }
 
         if ($this->hasRole(UserRole::ADMIN_SEKOLAH)) {
+            $repo = app(MdmRepository::class);
+            if ($repo->isLiveMode()) {
+                $classroom = $repo->findClassroom($classroomId);
+
+                return $classroom !== null && (int) $classroom->education_unit_id === (int) $this->education_unit_id;
+            }
+
             return Classroom::query()
                 ->whereKey($classroomId)
                 ->where('education_unit_id', $this->education_unit_id)
@@ -193,7 +270,7 @@ class User extends Authenticatable
         }
 
         if ($this->hasRole(UserRole::SISWA)) {
-            return (int) $this->student?->classroom_id === $classroomId;
+            return (int) $this->resolveStudent()?->classroom_id === $classroomId;
         }
 
         return false;

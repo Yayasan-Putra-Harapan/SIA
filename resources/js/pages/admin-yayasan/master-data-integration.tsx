@@ -98,6 +98,7 @@ interface MasterDataIntegrationProps {
     fetchedUnitsResult: FetchedUnitsResult | null;
     dataQualityResult: DataQualityResult | null;
     verifiedEndpoints: VerifiedEndpointItem[];
+    apiFirstMode?: boolean;
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -138,6 +139,7 @@ export default function MasterDataIntegrationPage({
     fetchedUnitsResult,
     dataQualityResult,
     verifiedEndpoints,
+    apiFirstMode = false,
 }: MasterDataIntegrationProps) {
     const [testing, setTesting] = useState(false);
     const [fetchingUnits, setFetchingUnits] = useState(false);
@@ -221,10 +223,19 @@ export default function MasterDataIntegrationPage({
                             <Badge variant="outline" className="border-white/30 bg-white/10 text-white">
                                 {configStatus.sso_login_enabled ? 'Login SSO MDM Aktif' : 'Login Lokal'}
                             </Badge>
+                            {apiFirstMode && (
+                                <Badge variant="outline" className="border-emerald-200/50 bg-emerald-500/20 text-white">
+                                    Mode API-First (Tanpa Kloning DB)
+                                </Badge>
+                            )}
                         </>
                     }
                     title="Integrasi Master Data Yayasan (MDM)"
-                    description="Pengelolaan koneksi, sinkronisasi penuh entitas Master Data, serta otentikasi akun terpusat Yayasan Pendidikan Putra Harapan melalui REST API."
+                    description={
+                        apiFirstMode
+                            ? 'Pengelolaan koneksi REST API terpusat Yayasan Pendidikan Putra Harapan. Seluruh data master, pengguna, jadwal, kelas, guru, dan siswa dibaca langsung dari API MDM tanpa disimpan ke tabel duplikat di database lokal.'
+                            : 'Pengelolaan koneksi, sinkronisasi penuh entitas Master Data, serta otentikasi akun terpusat Yayasan Pendidikan Putra Harapan melalui REST API.'
+                    }
                     actions={
                         <>
                             <Button
@@ -264,7 +275,11 @@ export default function MasterDataIntegrationPage({
                                 onClick={handleSyncAll}
                             >
                                 <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-                                {syncing ? 'Menyinkronkan MDM...' : 'Sinkronisasi Penuh MDM'}
+                                {syncing
+                                    ? 'Menyegarkan Data MDM...'
+                                    : apiFirstMode
+                                      ? 'Segarkan Cache API MDM'
+                                      : 'Sinkronisasi Penuh MDM'}
                             </Button>
                         </>
                     }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ResolvesMdmRelations;
 use App\Enums\PromotionDecision;
 use App\Enums\ReportCardStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ReportCard extends Model
 {
-    use HasFactory;
+    use HasFactory, ResolvesMdmRelations;
 
     /**
      * @var list<string>

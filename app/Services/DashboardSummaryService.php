@@ -19,6 +19,7 @@ use App\Models\Subject;
 use App\Models\Teacher;
 use App\Models\TracerStudyResponse;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Http\Request;
 
 class DashboardSummaryService
@@ -28,7 +29,8 @@ class DashboardSummaryService
         private readonly CorePlatformIntegrationService $corePlatformService,
         private readonly AcademicGradeService $gradeService,
         private readonly AcademicAttendanceService $attendanceService,
-        private readonly RiskScoringService $riskScoringService
+        private readonly RiskScoringService $riskScoringService,
+        private readonly MdmRepository $mdmRepository
     ) {}
 
     /**
@@ -38,11 +40,17 @@ class DashboardSummaryService
      */
     public function forAdminYayasan(Request $request): array
     {
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        $isLive = $this->mdmRepository->isLiveMode();
+
+        $academicYears = $isLive
+            ? $this->mdmRepository->academicYears()
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values()
+            : AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
 
         $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
         $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
@@ -53,14 +61,32 @@ class DashboardSummaryService
         $unitFilter = (string) $request->string('education_unit_id', 'all');
         $levelFilter = (string) $request->string('level', 'all');
 
-        $allUnits = EducationUnit::query()
-            ->withCount([
-                'teachers',
-                'classrooms',
-                'students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value),
-            ])
-            ->orderBy('id')
-            ->get();
+        if ($isLive) {
+            $mdmStudents = $this->mdmRepository->students();
+            $mdmTeachers = $this->mdmRepository->teachers();
+            $mdmClassrooms = $this->mdmRepository->classrooms();
+
+            $activeStudentsByUnit = $mdmStudents->where('status', StudentStatus::AKTIF->value)->groupBy('education_unit_id');
+            $teachersByUnit = $mdmTeachers->groupBy('education_unit_id');
+            $classesByUnit = $mdmClassrooms->groupBy('education_unit_id');
+
+            $allUnits = $this->mdmRepository->units()->sortBy('id')->values()->map(function (EducationUnit $unit) use ($activeStudentsByUnit, $teachersByUnit, $classesByUnit): EducationUnit {
+                $unit->setAttribute('students_count', $activeStudentsByUnit->get($unit->id, collect())->count());
+                $unit->setAttribute('teachers_count', $teachersByUnit->get($unit->id, collect())->count());
+                $unit->setAttribute('classrooms_count', $classesByUnit->get($unit->id, collect())->count());
+
+                return $unit;
+            });
+        } else {
+            $allUnits = EducationUnit::query()
+                ->withCount([
+                    'teachers',
+                    'classrooms',
+                    'students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value),
+                ])
+                ->orderBy('id')
+                ->get();
+        }
 
         $matchingUnitIds = $allUnits->filter(function (EducationUnit $unit) use ($unitFilter, $levelFilter): bool {
             if ($unitFilter !== '' && $unitFilter !== 'all' && (int) $unitFilter !== $unit->id) {
@@ -75,13 +101,21 @@ class DashboardSummaryService
 
         $unitScopeIds = $matchingUnitIds !== [] ? $matchingUnitIds : [0];
 
-        $activeStudentsCount = Student::query()
-            ->where('status', StudentStatus::AKTIF->value)
-            ->whereIn('education_unit_id', $unitScopeIds)
-            ->count();
-
-        $teachersCount = Teacher::query()->whereIn('education_unit_id', $unitScopeIds)->count();
-        $classroomsCount = Classroom::query()->whereIn('education_unit_id', $unitScopeIds)->count();
+        if ($isLive) {
+            $activeStudentsCount = $this->mdmRepository->students()
+                ->where('status', StudentStatus::AKTIF->value)
+                ->whereIn('education_unit_id', $unitScopeIds)
+                ->count();
+            $teachersCount = $this->mdmRepository->teachers()->whereIn('education_unit_id', $unitScopeIds)->count();
+            $classroomsCount = $this->mdmRepository->classrooms()->whereIn('education_unit_id', $unitScopeIds)->count();
+        } else {
+            $activeStudentsCount = Student::query()
+                ->where('status', StudentStatus::AKTIF->value)
+                ->whereIn('education_unit_id', $unitScopeIds)
+                ->count();
+            $teachersCount = Teacher::query()->whereIn('education_unit_id', $unitScopeIds)->count();
+            $classroomsCount = Classroom::query()->whereIn('education_unit_id', $unitScopeIds)->count();
+        }
         $alumniCount = Alumnus::query()->whereIn('education_unit_id', $unitScopeIds)->count();
         $legalizationCount = LegalizationRequest::query()->whereIn('education_unit_id', $unitScopeIds)->count();
         $tracerResponseCount = TracerStudyResponse::query()
@@ -128,19 +162,36 @@ class DashboardSummaryService
             ])
             ->values();
 
-        $studentsByClass = Classroom::query()
-            ->with('educationUnit:id,code')
-            ->withCount(['students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value)])
-            ->whereIn('education_unit_id', $unitScopeIds)
-            ->orderByDesc('students_count')
-            ->limit(12)
-            ->get()
-            ->map(fn (Classroom $c): array => [
-                'classroom_name' => $c->name,
-                'unit_code' => $c->educationUnit?->code ?? '-',
-                'students_count' => $c->students_count,
-            ])
-            ->values();
+        if ($isLive) {
+            $activeStudentsByClass = $this->mdmRepository->students()
+                ->where('status', StudentStatus::AKTIF->value)
+                ->groupBy('classroom_id');
+
+            $studentsByClass = $this->mdmRepository->classrooms()
+                ->whereIn('education_unit_id', $unitScopeIds)
+                ->map(fn (Classroom $c): array => [
+                    'classroom_name' => $c->name,
+                    'unit_code' => $c->educationUnit?->code ?? '-',
+                    'students_count' => $activeStudentsByClass->get($c->id, collect())->count(),
+                ])
+                ->sortByDesc('students_count')
+                ->take(12)
+                ->values();
+        } else {
+            $studentsByClass = Classroom::query()
+                ->with('educationUnit:id,code')
+                ->withCount(['students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value)])
+                ->whereIn('education_unit_id', $unitScopeIds)
+                ->orderByDesc('students_count')
+                ->limit(12)
+                ->get()
+                ->map(fn (Classroom $c): array => [
+                    'classroom_name' => $c->name,
+                    'unit_code' => $c->educationUnit?->code ?? '-',
+                    'students_count' => $c->students_count,
+                ])
+                ->values();
+        }
 
         // Risk Scoring lintas SD/SMP/SMA + pengelompokan otomatis Bahaya & Warning per kelas
         $riskRows = StudentRiskAssessment::query()
@@ -236,12 +287,19 @@ class DashboardSummaryService
      */
     public function forAdminSekolah(EducationUnit $unit, Request $request): array
     {
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->where(fn ($q) => $q->whereNull('education_unit_id')->orWhere('education_unit_id', $unit->id))
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        $isLive = $this->mdmRepository->isLiveMode();
+
+        $academicYears = $isLive
+            ? $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $y->education_unit_id === null || (int) $y->education_unit_id === (int) $unit->id)
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values()
+            : AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->where(fn ($q) => $q->whereNull('education_unit_id')->orWhere('education_unit_id', $unit->id))
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
 
         $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
         $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
@@ -249,12 +307,22 @@ class DashboardSummaryService
         $activeSemester = $selectedYear?->semesters->firstWhere('is_active', true) ?? $selectedYear?->semesters->first();
         $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
 
-        $activeStudentsCount = Student::query()
-            ->where('education_unit_id', $unit->id)
-            ->where('status', StudentStatus::AKTIF->value)
-            ->count();
-
-        $subjectsCount = Subject::query()->where('education_unit_id', $unit->id)->where('is_active', true)->count();
+        if ($isLive) {
+            $activeStudentsCount = $this->mdmRepository->students()
+                ->where('education_unit_id', (int) $unit->id)
+                ->where('status', StudentStatus::AKTIF->value)
+                ->count();
+            $subjectsCount = $this->mdmRepository->subjects()
+                ->where('education_unit_id', (int) $unit->id)
+                ->where('is_active', true)
+                ->count();
+        } else {
+            $activeStudentsCount = Student::query()
+                ->where('education_unit_id', $unit->id)
+                ->where('status', StudentStatus::AKTIF->value)
+                ->count();
+            $subjectsCount = Subject::query()->where('education_unit_id', $unit->id)->where('is_active', true)->count();
+        }
 
         $gradeAgg = Grade::query()
             ->where('education_unit_id', $unit->id)
@@ -274,16 +342,32 @@ class DashboardSummaryService
 
         $attTotal = (int) ($attendanceAgg?->total_count ?? 0);
 
-        $classDistribution = Classroom::query()
-            ->withCount(['students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value)])
-            ->where('education_unit_id', $unit->id)
-            ->orderBy('name')
-            ->get(['id', 'name', 'academic_year'])
-            ->map(fn (Classroom $c): array => [
-                'classroom_name' => $c->name,
-                'students_count' => $c->students_count,
-            ])
-            ->values();
+        if ($isLive) {
+            $studentsByClass = $this->mdmRepository->students()
+                ->where('education_unit_id', (int) $unit->id)
+                ->where('status', StudentStatus::AKTIF->value)
+                ->groupBy('classroom_id');
+
+            $classDistribution = $this->mdmRepository->classrooms()
+                ->where('education_unit_id', (int) $unit->id)
+                ->sortBy('name')
+                ->map(fn (Classroom $c): array => [
+                    'classroom_name' => $c->name,
+                    'students_count' => $studentsByClass->get($c->id, collect())->count(),
+                ])
+                ->values();
+        } else {
+            $classDistribution = Classroom::query()
+                ->withCount(['students' => fn ($q) => $q->where('status', StudentStatus::AKTIF->value)])
+                ->where('education_unit_id', $unit->id)
+                ->orderBy('name')
+                ->get(['id', 'name', 'academic_year'])
+                ->map(fn (Classroom $c): array => [
+                    'classroom_name' => $c->name,
+                    'students_count' => $c->students_count,
+                ])
+                ->values();
+        }
 
         $riskSummary = null;
         $classRiskAlerts = [];
@@ -349,19 +433,29 @@ class DashboardSummaryService
      */
     public function forGuru(User $user): array
     {
-        $teacher = $user->teacher?->load(['educationUnit', 'assignments.classroom', 'assignments.subject']);
-        $assignments = $teacher?->assignments ?? collect();
+        $isLive = $this->mdmRepository->isLiveMode();
+        $teacher = $user->resolveTeacher();
+        $assignments = $user->resolveTeacherAssignments();
         $classroomIds = $user->assignedClassroomIds();
         $subjectIds = $assignments->pluck('subject_id')->unique()->values()->all();
 
-        $activeSemester = Semester::with('academicYear')->where('is_active', true)->first();
+        $activeSemester = $isLive
+            ? $this->mdmRepository->activeSemester()
+            : Semester::with('academicYear')->where('is_active', true)->first();
 
-        $studentsCount = $classroomIds !== []
-            ? Student::query()
-                ->whereIn('classroom_id', $classroomIds)
-                ->where('status', StudentStatus::AKTIF->value)
-                ->count()
-            : 0;
+        if ($classroomIds !== []) {
+            $studentsCount = $isLive
+                ? $this->mdmRepository->students()
+                    ->whereIn('classroom_id', $classroomIds)
+                    ->where('status', StudentStatus::AKTIF->value)
+                    ->count()
+                : Student::query()
+                    ->whereIn('classroom_id', $classroomIds)
+                    ->where('status', StudentStatus::AKTIF->value)
+                    ->count();
+        } else {
+            $studentsCount = 0;
+        }
 
         $gradesCount = ($classroomIds !== [] && $subjectIds !== [])
             ? Grade::query()
@@ -460,12 +554,15 @@ class DashboardSummaryService
             ];
         }
 
-        $activeYear = AcademicYear::query()
-            ->with('semesters')
-            ->where(fn ($q) => $q->whereNull('education_unit_id')->orWhere('education_unit_id', $student->education_unit_id))
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->first();
+        $isLive = $this->mdmRepository->isLiveMode();
+        $activeYear = $isLive
+            ? $this->mdmRepository->activeAcademicYear()
+            : AcademicYear::query()
+                ->with('semesters')
+                ->where(fn ($q) => $q->whereNull('education_unit_id')->orWhere('education_unit_id', $student->education_unit_id))
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->first();
 
         $activeSemester = $activeYear?->semesters->firstWhere('is_active', true) ?? $activeYear?->semesters->first();
 
@@ -493,10 +590,15 @@ class DashboardSummaryService
             })
             ->values();
 
-        $subjectsCount = Subject::query()
-            ->where('education_unit_id', $student->education_unit_id)
-            ->where('is_active', true)
-            ->count();
+        $subjectsCount = $isLive
+            ? $this->mdmRepository->subjects()
+                ->where('education_unit_id', (int) $student->education_unit_id)
+                ->where('is_active', true)
+                ->count()
+            : Subject::query()
+                ->where('education_unit_id', $student->education_unit_id)
+                ->where('is_active', true)
+                ->count();
 
         $recentGrades = Grade::query()
             ->with(['subject:id,code,name', 'semester:id,name'])

@@ -11,6 +11,7 @@ use App\Models\AlumniProfileChangeRequest;
 use App\Models\Alumnus;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use App\Support\AlumniQueryBuilder;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -71,30 +72,41 @@ class AlumniManagementController extends Controller
 
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $repo = app(MdmRepository::class);
 
-        $graduatedStudents = Student::query()
-            ->with(['educationUnit:id,code,name', 'classroom:id,name,academic_year', 'entryAcademicYear:id,name'])
-            ->where('status', StudentStatus::LULUS->value)
-            ->whereDoesntHave('alumnus')
-            ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->orderBy('full_name')
-            ->get([
-                'id',
-                'education_unit_id',
-                'classroom_id',
-                'entry_academic_year_id',
-                'nis',
-                'nisn',
-                'full_name',
-                'gender',
-                'birth_place',
-                'birth_date',
-                'address',
-                'phone',
-                'email',
-                'enrolled_at',
-                'left_at',
-            ]);
+        if ($repo->isLiveMode()) {
+            $convertedStudentIds = Alumnus::query()->whereNotNull('student_id')->pluck('student_id')->all();
+            $graduatedStudents = $repo->students()
+                ->where('status', StudentStatus::LULUS->value)
+                ->reject(fn (Student $s): bool => in_array((int) $s->id, $convertedStudentIds, true))
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->sortBy('full_name')
+                ->values();
+        } else {
+            $graduatedStudents = Student::query()
+                ->with(['educationUnit:id,code,name', 'classroom:id,name,academic_year', 'entryAcademicYear:id,name'])
+                ->where('status', StudentStatus::LULUS->value)
+                ->whereDoesntHave('alumnus')
+                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->orderBy('full_name')
+                ->get([
+                    'id',
+                    'education_unit_id',
+                    'classroom_id',
+                    'entry_academic_year_id',
+                    'nis',
+                    'nisn',
+                    'full_name',
+                    'gender',
+                    'birth_place',
+                    'birth_date',
+                    'address',
+                    'phone',
+                    'email',
+                    'enrolled_at',
+                    'left_at',
+                ]);
+        }
 
         return Inertia::render('alumni-admin/form', [
             'units' => MasterDataScope::accessibleUnits($user),
@@ -110,7 +122,10 @@ class AlumniManagementController extends Controller
         $unitId = $request->targetUnitId();
 
         if (! empty($validated['student_id'])) {
-            $student = Student::query()->findOrFail((int) $validated['student_id']);
+            $repo = app(MdmRepository::class);
+            $student = $repo->isLiveMode()
+                ? ($repo->findStudent((int) $validated['student_id']) ?? abort(404))
+                : Student::query()->findOrFail((int) $validated['student_id']);
             if (! MasterDataScope::isFoundationAdmin($request->user()) && (int) $student->education_unit_id !== $unitId) {
                 abort(403, 'Siswa tersebut berada di luar unit pendidikan Anda.');
             }

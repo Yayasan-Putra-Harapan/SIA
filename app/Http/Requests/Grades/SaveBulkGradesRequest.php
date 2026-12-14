@@ -7,6 +7,7 @@ use App\Models\Grade;
 use App\Models\Semester;
 use App\Models\Student;
 use App\Services\AcademicGradeService;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
@@ -53,16 +54,25 @@ class SaveBulkGradesRequest extends FormRequest
                 $semesterId = (int) $this->input('semester_id');
                 $classroomId = (int) $this->input('classroom_id');
 
-                $semesterMatchesYear = Semester::query()
-                    ->whereKey($semesterId)
-                    ->where('academic_year_id', $yearId)
-                    ->exists();
+                $repo = app(MdmRepository::class);
+                $isLive = $repo->isLiveMode();
+
+                if ($isLive) {
+                    $sem = $repo->findSemester($semesterId);
+                    $semesterMatchesYear = $sem !== null && (int) $sem->academic_year_id === $yearId;
+                    $classroom = $repo->findClassroom($classroomId);
+                } else {
+                    $semesterMatchesYear = Semester::query()
+                        ->whereKey($semesterId)
+                        ->where('academic_year_id', $yearId)
+                        ->exists();
+                    $classroom = Classroom::query()->find($classroomId);
+                }
 
                 if (! $semesterMatchesYear) {
                     $validator->errors()->add('semester_id', 'Semester tidak terhubung dengan tahun ajaran yang dipilih.');
                 }
 
-                $classroom = Classroom::query()->find($classroomId);
                 if ($classroom === null) {
                     return;
                 }
@@ -71,10 +81,9 @@ class SaveBulkGradesRequest extends FormRequest
                 $service = app(AcademicGradeService::class);
                 $scale = $service->resolveScaleForUnit($classroom->education_unit_id);
 
-                $classroomStudentIds = Student::query()
-                    ->where('classroom_id', $classroomId)
-                    ->pluck('id')
-                    ->flip();
+                $classroomStudentIds = $isLive
+                    ? $repo->students()->where('classroom_id', $classroomId)->pluck('id')->flip()
+                    : Student::query()->where('classroom_id', $classroomId)->pluck('id')->flip();
 
                 foreach ((array) $this->input('grades', []) as $index => $entry) {
                     $studentId = (int) ($entry['student_id'] ?? 0);

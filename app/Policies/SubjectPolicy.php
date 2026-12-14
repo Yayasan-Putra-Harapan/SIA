@@ -24,9 +24,8 @@ class SubjectPolicy
         }
 
         if ($user->hasRole(UserRole::GURU)) {
-            return $user->teacher()
-                ->whereHas('assignments', fn ($query) => $query->where('subject_id', $subject->id))
-                ->exists();
+            return $user->resolveTeacherAssignments()
+                ->contains(fn ($a): bool => (int) $a->subject_id === (int) $subject->id);
         }
 
         return false;

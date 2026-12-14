@@ -9,6 +9,7 @@ use App\Models\Classroom;
 use App\Models\Semester;
 use App\Models\Student;
 use App\Services\AcademicAttendanceService;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -54,16 +55,25 @@ class SaveBulkAttendanceRequest extends FormRequest
                 $classroomId = (int) $this->input('classroom_id');
                 $attendanceDate = (string) $this->input('attendance_date');
 
-                $semesterMatchesYear = Semester::query()
-                    ->whereKey($semesterId)
-                    ->where('academic_year_id', $yearId)
-                    ->exists();
+                $repo = app(MdmRepository::class);
+                $isLive = $repo->isLiveMode();
+
+                if ($isLive) {
+                    $sem = $repo->findSemester($semesterId);
+                    $semesterMatchesYear = $sem !== null && (int) $sem->academic_year_id === $yearId;
+                    $classroom = $repo->findClassroom($classroomId);
+                } else {
+                    $semesterMatchesYear = Semester::query()
+                        ->whereKey($semesterId)
+                        ->where('academic_year_id', $yearId)
+                        ->exists();
+                    $classroom = Classroom::query()->find($classroomId);
+                }
 
                 if (! $semesterMatchesYear) {
                     $validator->errors()->add('semester_id', 'Semester tidak terhubung dengan tahun ajaran yang dipilih.');
                 }
 
-                $classroom = Classroom::query()->find($classroomId);
                 if ($classroom === null) {
                     return;
                 }
@@ -80,11 +90,17 @@ class SaveBulkAttendanceRequest extends FormRequest
                     }
                 }
 
-                $activeStudentIds = Student::query()
-                    ->where('classroom_id', $classroomId)
-                    ->where('status', StudentStatus::AKTIF->value)
-                    ->pluck('id')
-                    ->flip();
+                $activeStudentIds = $isLive
+                    ? $repo->students()
+                        ->where('classroom_id', $classroomId)
+                        ->where('status', StudentStatus::AKTIF->value)
+                        ->pluck('id')
+                        ->flip()
+                    : Student::query()
+                        ->where('classroom_id', $classroomId)
+                        ->where('status', StudentStatus::AKTIF->value)
+                        ->pluck('id')
+                        ->flip();
 
                 $seenStudentIds = [];
 

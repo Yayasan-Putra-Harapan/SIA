@@ -8,14 +8,18 @@ use App\Http\Requests\MasterData\UpdateClassroomRequest;
 use App\Models\AcademicYear;
 use App\Models\Classroom;
 use App\Models\Teacher;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ClassroomController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', Classroom::class);
@@ -27,42 +31,79 @@ class ClassroomController extends Controller
         $academicYearId = (string) $request->string('academic_year_id');
         $status = (string) $request->string('status');
 
-        $query = Classroom::query()
-            ->with([
-                'educationUnit:id,code,name',
-                'academicYearRelation:id,name,is_active',
-                'homeroomTeacher:id,full_name,nip',
-            ])
-            ->withCount(['students', 'teacherAssignments'])
-            ->orderBy('education_unit_id')
-            ->orderByDesc('academic_year')
-            ->orderBy('name');
+        if ($this->mdmRepository->isLiveMode()) {
+            $studentsByClass = $this->mdmRepository->students()->groupBy('classroom_id');
+            $assignmentsByClass = $this->mdmRepository->teacherAssignments()->groupBy('classroom_id');
 
-        if (! $isFoundationAdmin) {
-            $query->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($unitId !== '' && $unitId !== 'all') {
-            $query->where('education_unit_id', (int) $unitId);
-        }
+            $items = $this->mdmRepository->classrooms()
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitId !== '' && $unitId !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitId))
+                ->when($academicYearId !== '' && $academicYearId !== 'all', fn ($c) => $c->where('academic_year_id', (int) $academicYearId))
+                ->when($search !== '', function ($c) use ($search) {
+                    $needle = mb_strtolower($search);
 
-        if ($academicYearId !== '' && $academicYearId !== 'all') {
-            $query->where('academic_year_id', (int) $academicYearId);
-        }
+                    return $c->filter(fn (Classroom $cls): bool => str_contains(mb_strtolower((string) $cls->name), $needle)
+                        || str_contains(mb_strtolower((string) $cls->grade_level), $needle));
+                })
+                ->when($status === 'active', fn ($c) => $c->where('is_active', true))
+                ->when($status === 'inactive', fn ($c) => $c->where('is_active', false))
+                ->map(function (Classroom $c) use ($studentsByClass, $assignmentsByClass): Classroom {
+                    $c->setAttribute('students_count', $studentsByClass->get($c->id, collect())->count());
+                    $c->setAttribute('teacher_assignments_count', $assignmentsByClass->get($c->id, collect())->count());
 
-        if ($search !== '') {
-            $query->where(function ($subQuery) use ($search): void {
-                $subQuery->where('name', 'like', "%{$search}%")
-                    ->orWhere('grade_level', 'like', "%{$search}%");
-            });
-        }
+                    return $c;
+                })
+                ->sortBy(fn (Classroom $c): string => sprintf('%04d-%s-%s', (int) $c->education_unit_id, (string) (9999 - (int) substr((string) $c->academic_year, 0, 4)), (string) $c->name))
+                ->values();
 
-        if ($status === 'active') {
-            $query->where('is_active', true);
-        } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
+            $page = max(1, $request->integer('page', 1));
+            $classrooms = new LengthAwarePaginator(
+                $items->forPage($page, 10)->values(),
+                $items->count(),
+                10,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
+        } else {
+            $query = Classroom::query()
+                ->with([
+                    'educationUnit:id,code,name',
+                    'academicYearRelation:id,name,is_active',
+                    'homeroomTeacher:id,full_name,nip',
+                ])
+                ->withCount(['students', 'teacherAssignments'])
+                ->orderBy('education_unit_id')
+                ->orderByDesc('academic_year')
+                ->orderBy('name');
+
+            if (! $isFoundationAdmin) {
+                $query->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($unitId !== '' && $unitId !== 'all') {
+                $query->where('education_unit_id', (int) $unitId);
+            }
+
+            if ($academicYearId !== '' && $academicYearId !== 'all') {
+                $query->where('academic_year_id', (int) $academicYearId);
+            }
+
+            if ($search !== '') {
+                $query->where(function ($subQuery) use ($search): void {
+                    $subQuery->where('name', 'like', "%{$search}%")
+                        ->orWhere('grade_level', 'like', "%{$search}%");
+                });
+            }
+
+            if ($status === 'active') {
+                $query->where('is_active', true);
+            } elseif ($status === 'inactive') {
+                $query->where('is_active', false);
+            }
+
+            $classrooms = $query->paginate(10)->withQueryString();
         }
 
         return Inertia::render('master-data/classrooms/index', [
-            'classrooms' => $query->paginate(10)->withQueryString(),
+            'classrooms' => $classrooms,
             'units' => MasterDataScope::accessibleUnits($user),
             'academicYears' => MasterDataScope::accessibleAcademicYears($user),
             'filters' => [
@@ -110,13 +151,20 @@ class ClassroomController extends Controller
     {
         $this->authorize('view', $classroom);
 
-        $classroom->load([
-            'educationUnit:id,code,name',
-            'academicYearRelation:id,name,is_active',
-            'homeroomTeacher:id,full_name,nip,phone',
-            'teacherAssignments.teacher:id,full_name,nip',
-            'teacherAssignments.subject:id,code,name',
-        ])->loadCount('students');
+        if ($this->mdmRepository->isLiveMode()) {
+            $classroom->setAttribute(
+                'students_count',
+                $this->mdmRepository->students()->where('classroom_id', (int) $classroom->id)->count()
+            );
+        } else {
+            $classroom->load([
+                'educationUnit:id,code,name',
+                'academicYearRelation:id,name,is_active',
+                'homeroomTeacher:id,full_name,nip,phone',
+                'teacherAssignments.teacher:id,full_name,nip',
+                'teacherAssignments.subject:id,code,name',
+            ])->loadCount('students');
+        }
 
         return Inertia::render('master-data/classrooms/show', [
             'classroom' => $classroom,

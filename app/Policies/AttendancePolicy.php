@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\Attendance;
 use App\Models\Classroom;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 
 class AttendancePolicy
 {
@@ -41,7 +42,8 @@ class AttendancePolicy
 
     public function manageForClassroom(User $user, int $classroomId): bool
     {
-        $classroom = Classroom::query()->find($classroomId);
+        $repo = app(MdmRepository::class);
+        $classroom = $repo->isLiveMode() ? $repo->findClassroom($classroomId) : Classroom::query()->find($classroomId);
         if ($classroom === null) {
             return false;
         }

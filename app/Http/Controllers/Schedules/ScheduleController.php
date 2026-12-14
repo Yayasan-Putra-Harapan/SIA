@@ -10,6 +10,7 @@ use App\Models\ClassSchedule;
 use App\Models\Classroom;
 use App\Models\Subject;
 use App\Models\Teacher;
+use App\Services\MasterData\MdmRepository;
 use App\Services\ScheduleService;
 use App\Support\MasterDataScope;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -22,7 +23,10 @@ use Inertia\Response;
 
 class ScheduleController extends Controller
 {
-    public function __construct(private readonly ScheduleService $scheduleService) {}
+    public function __construct(
+        private readonly ScheduleService $scheduleService,
+        private readonly MdmRepository $mdmRepository
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -31,74 +35,118 @@ class ScheduleController extends Controller
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
         $units = MasterDataScope::accessibleUnits($user);
+        $isLive = $this->mdmRepository->isLiveMode();
 
         $unitFilter = $isFoundationAdmin
             ? (string) $request->string('education_unit_id', 'all')
             : (string) ($user->education_unit_id ?? '');
 
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                ! $isFoundationAdmin,
-                fn ($q) => $q->where(function ($sub) use ($user): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
-
-        $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
-        $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
-
         $classroomFilter = (string) $request->string('classroom_id', 'all');
         $dayFilter = (string) $request->string('day_of_week', 'all');
         $teacherFilter = (string) $request->string('teacher_id', 'all');
 
-        $query = ClassSchedule::query()
-            ->with([
-                'educationUnit:id,code,name',
-                'academicYear:id,name',
-                'semester:id,name',
-                'classroom:id,name',
-                'subject:id,code,name',
-                'teacher:id,full_name',
-            ])
-            ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
-            ->when($selectedYearId > 0, fn ($q) => $q->where('academic_year_id', $selectedYearId))
-            ->when($classroomFilter !== '' && $classroomFilter !== 'all', fn ($q) => $q->where('classroom_id', (int) $classroomFilter))
-            ->when($dayFilter !== '' && $dayFilter !== 'all', fn ($q) => $q->where('day_of_week', (int) $dayFilter))
-            ->when($teacherFilter !== '' && $teacherFilter !== 'all', fn ($q) => $q->where('teacher_id', (int) $teacherFilter))
-            ->orderBy('day_of_week')
-            ->orderBy('start_time')
-            ->orderBy('classroom_id');
+        if ($isLive) {
+            $academicYears = $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) ($user->education_unit_id ?? 0))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
 
-        $schedules = $query->get()->map(fn (ClassSchedule $s): array => $this->scheduleService->formatItem($s))->values();
+            $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+            $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
 
-        $classrooms = Classroom::query()
-            ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
-            ->when($selectedYearId > 0, fn ($q) => $q->where('academic_year_id', $selectedYearId))
-            ->where('is_active', true)
-            ->orderBy('education_unit_id')
-            ->orderBy('name')
-            ->get(['id', 'education_unit_id', 'academic_year_id', 'name', 'academic_year']);
+            $schedules = $this->mdmRepository->schedules()
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitFilter))
+                ->when($selectedYearId > 0, fn ($c) => $c->where('academic_year_id', $selectedYearId))
+                ->when($classroomFilter !== '' && $classroomFilter !== 'all', fn ($c) => $c->where('classroom_id', (int) $classroomFilter))
+                ->when($dayFilter !== '' && $dayFilter !== 'all', fn ($c) => $c->where('day_of_week', (int) $dayFilter))
+                ->when($teacherFilter !== '' && $teacherFilter !== 'all', fn ($c) => $c->where('teacher_id', (int) $teacherFilter))
+                ->sortBy(fn (ClassSchedule $s): string => sprintf('%02d-%s-%06d', (int) $s->day_of_week, (string) $s->start_time, (int) $s->classroom_id))
+                ->map(fn (ClassSchedule $s): array => $this->scheduleService->formatItem($s))
+                ->values();
 
-        $subjects = Subject::query()
-            ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'education_unit_id', 'code', 'name']);
+            $classrooms = $this->mdmRepository->classrooms()
+                ->where('is_active', true)
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitFilter))
+                ->when($selectedYearId > 0, fn ($c) => $c->where('academic_year_id', $selectedYearId))
+                ->sortBy(fn (Classroom $c): string => sprintf('%04d-%s', (int) $c->education_unit_id, (string) $c->name))
+                ->values();
 
-        $teachers = Teacher::query()
-            ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
-            ->where('is_active', true)
-            ->orderBy('full_name')
-            ->get(['id', 'education_unit_id', 'full_name']);
+            $subjects = $this->mdmRepository->subjects()
+                ->where('is_active', true)
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitFilter))
+                ->sortBy('name')
+                ->values();
+
+            $teachers = $this->mdmRepository->teachers()
+                ->where('is_active', true)
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitFilter))
+                ->sortBy('full_name')
+                ->values();
+        } else {
+            $academicYears = AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->where(function ($sub) use ($user): void {
+                        $sub->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                    })
+                )
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
+
+            $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+            $selectedYearId = (int) ($request->integer('academic_year_id') ?: ($activeYear?->id ?? 0));
+
+            $query = ClassSchedule::query()
+                ->with([
+                    'educationUnit:id,code,name',
+                    'academicYear:id,name',
+                    'semester:id,name',
+                    'classroom:id,name',
+                    'subject:id,code,name',
+                    'teacher:id,full_name',
+                ])
+                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
+                ->when($selectedYearId > 0, fn ($q) => $q->where('academic_year_id', $selectedYearId))
+                ->when($classroomFilter !== '' && $classroomFilter !== 'all', fn ($q) => $q->where('classroom_id', (int) $classroomFilter))
+                ->when($dayFilter !== '' && $dayFilter !== 'all', fn ($q) => $q->where('day_of_week', (int) $dayFilter))
+                ->when($teacherFilter !== '' && $teacherFilter !== 'all', fn ($q) => $q->where('teacher_id', (int) $teacherFilter))
+                ->orderBy('day_of_week')
+                ->orderBy('start_time')
+                ->orderBy('classroom_id');
+
+            $schedules = $query->get()->map(fn (ClassSchedule $s): array => $this->scheduleService->formatItem($s))->values();
+
+            $classrooms = Classroom::query()
+                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
+                ->when($selectedYearId > 0, fn ($q) => $q->where('academic_year_id', $selectedYearId))
+                ->where('is_active', true)
+                ->orderBy('education_unit_id')
+                ->orderBy('name')
+                ->get(['id', 'education_unit_id', 'academic_year_id', 'name', 'academic_year']);
+
+            $subjects = Subject::query()
+                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'education_unit_id', 'code', 'name']);
+
+            $teachers = Teacher::query()
+                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
+                ->where('is_active', true)
+                ->orderBy('full_name')
+                ->get(['id', 'education_unit_id', 'full_name']);
+        }
 
         return Inertia::render('schedules/index', [
             'schedules' => $schedules,
@@ -204,11 +252,14 @@ class ScheduleController extends Controller
 
     public function guruSchedule(Request $request): Response
     {
-        $teacher = $request->user()->teacher?->load([
-            'educationUnit:id,code,name,level',
-            'assignments.classroom:id,name',
-            'assignments.subject:id,code,name',
-        ]);
+        $teacher = $request->user()->resolveTeacher();
+        if ($teacher !== null && ! $this->mdmRepository->isLiveMode()) {
+            $teacher->load([
+                'educationUnit:id,code,name,level',
+                'assignments.classroom:id,name',
+                'assignments.subject:id,code,name',
+            ]);
+        }
 
         return Inertia::render('guru/schedule', [
             'teacher' => $teacher,
@@ -218,11 +269,14 @@ class ScheduleController extends Controller
 
     public function siswaSchedule(Request $request): Response
     {
-        $student = $request->user()->student?->load([
-            'educationUnit:id,code,name,level',
-            'classroom:id,name,academic_year,homeroom_teacher_id',
-            'classroom.homeroomTeacher:id,full_name',
-        ]);
+        $student = $request->user()->resolveStudent();
+        if ($student !== null && ! $this->mdmRepository->isLiveMode()) {
+            $student->load([
+                'educationUnit:id,code,name,level',
+                'classroom:id,name,academic_year,homeroom_teacher_id',
+                'classroom.homeroomTeacher:id,full_name',
+            ]);
+        }
 
         return Inertia::render('siswa/schedule', [
             'student' => $student,
@@ -236,42 +290,66 @@ class ScheduleController extends Controller
 
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $isLive = $this->mdmRepository->isLiveMode();
         $unitFilter = $isFoundationAdmin
             ? (string) $request->string('education_unit_id', 'all')
             : (string) ($user->education_unit_id ?? '');
 
-        $selectedYearId = (int) ($request->integer('academic_year_id') ?: (AcademicYear::query()->where('is_active', true)->value('id') ?? 0));
+        $activeYearId = $isLive
+            ? ($this->mdmRepository->activeAcademicYear()?->id ?? 0)
+            : (int) (AcademicYear::query()->where('is_active', true)->value('id') ?? 0);
+
+        $selectedYearId = (int) ($request->integer('academic_year_id') ?: $activeYearId);
         $classroomFilter = (string) $request->string('classroom_id', 'all');
         $dayFilter = (string) $request->string('day_of_week', 'all');
         $teacherFilter = (string) $request->string('teacher_id', 'all');
 
-        $schedules = ClassSchedule::query()
-            ->with([
-                'educationUnit:id,code,name',
-                'academicYear:id,name',
-                'semester:id,name',
-                'classroom:id,name',
-                'subject:id,code,name',
-                'teacher:id,full_name',
-            ])
-            ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
-            ->when($selectedYearId > 0, fn ($q) => $q->where('academic_year_id', $selectedYearId))
-            ->when($classroomFilter !== '' && $classroomFilter !== 'all', fn ($q) => $q->where('classroom_id', (int) $classroomFilter))
-            ->when($dayFilter !== '' && $dayFilter !== 'all', fn ($q) => $q->where('day_of_week', (int) $dayFilter))
-            ->when($teacherFilter !== '' && $teacherFilter !== 'all', fn ($q) => $q->where('teacher_id', (int) $teacherFilter))
-            ->orderBy('day_of_week')
-            ->orderBy('start_time')
-            ->orderBy('classroom_id')
-            ->get()
-            ->map(fn (ClassSchedule $s): array => $this->scheduleService->formatItem($s))
-            ->values()
-            ->all();
+        if ($isLive) {
+            $schedules = $this->mdmRepository->schedules()
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($c) => $c->where('education_unit_id', (int) $unitFilter))
+                ->when($selectedYearId > 0, fn ($c) => $c->where('academic_year_id', $selectedYearId))
+                ->when($classroomFilter !== '' && $classroomFilter !== 'all', fn ($c) => $c->where('classroom_id', (int) $classroomFilter))
+                ->when($dayFilter !== '' && $dayFilter !== 'all', fn ($c) => $c->where('day_of_week', (int) $dayFilter))
+                ->when($teacherFilter !== '' && $teacherFilter !== 'all', fn ($c) => $c->where('teacher_id', (int) $teacherFilter))
+                ->sortBy(fn (ClassSchedule $s): string => sprintf('%02d-%s-%06d', (int) $s->day_of_week, (string) $s->start_time, (int) $s->classroom_id))
+                ->map(fn (ClassSchedule $s): array => $this->scheduleService->formatItem($s))
+                ->values()
+                ->all();
 
-        $yearName = AcademicYear::query()->whereKey($selectedYearId)->value('name') ?? 'Aktif';
-        $scopeLabel = $classroomFilter !== 'all'
-            ? (Classroom::query()->whereKey((int) $classroomFilter)->value('name') ?? 'Kelas Terpilih')
-            : ($isFoundationAdmin && $unitFilter === 'all' ? 'Seluruh Unit Yayasan' : ($user->educationUnit?->name ?? 'Unit Sekolah'));
+            $yearName = $this->mdmRepository->findAcademicYear($selectedYearId)?->name ?? 'Aktif';
+            $scopeLabel = $classroomFilter !== 'all'
+                ? ($this->mdmRepository->findClassroom((int) $classroomFilter)?->name ?? 'Kelas Terpilih')
+                : ($isFoundationAdmin && $unitFilter === 'all' ? 'Seluruh Unit Yayasan' : ($user->educationUnit?->name ?? 'Unit Sekolah'));
+        } else {
+            $schedules = ClassSchedule::query()
+                ->with([
+                    'educationUnit:id,code,name',
+                    'academicYear:id,name',
+                    'semester:id,name',
+                    'classroom:id,name',
+                    'subject:id,code,name',
+                    'teacher:id,full_name',
+                ])
+                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->when($isFoundationAdmin && $unitFilter !== '' && $unitFilter !== 'all', fn ($q) => $q->where('education_unit_id', (int) $unitFilter))
+                ->when($selectedYearId > 0, fn ($q) => $q->where('academic_year_id', $selectedYearId))
+                ->when($classroomFilter !== '' && $classroomFilter !== 'all', fn ($q) => $q->where('classroom_id', (int) $classroomFilter))
+                ->when($dayFilter !== '' && $dayFilter !== 'all', fn ($q) => $q->where('day_of_week', (int) $dayFilter))
+                ->when($teacherFilter !== '' && $teacherFilter !== 'all', fn ($q) => $q->where('teacher_id', (int) $teacherFilter))
+                ->orderBy('day_of_week')
+                ->orderBy('start_time')
+                ->orderBy('classroom_id')
+                ->get()
+                ->map(fn (ClassSchedule $s): array => $this->scheduleService->formatItem($s))
+                ->values()
+                ->all();
+
+            $yearName = AcademicYear::query()->whereKey($selectedYearId)->value('name') ?? 'Aktif';
+            $scopeLabel = $classroomFilter !== 'all'
+                ? (Classroom::query()->whereKey((int) $classroomFilter)->value('name') ?? 'Kelas Terpilih')
+                : ($isFoundationAdmin && $unitFilter === 'all' ? 'Seluruh Unit Yayasan' : ($user->educationUnit?->name ?? 'Unit Sekolah'));
+        }
 
         return $this->renderSchedulePdf(
             $schedules,
@@ -285,7 +363,10 @@ class ScheduleController extends Controller
 
     public function downloadGuruPdf(Request $request): HttpResponse
     {
-        $teacher = $request->user()->teacher?->load('educationUnit:id,code,name');
+        $teacher = $request->user()->resolveTeacher();
+        if ($teacher !== null && ! $this->mdmRepository->isLiveMode()) {
+            $teacher->load('educationUnit:id,code,name');
+        }
         $schedules = $this->scheduleService->forGuru($teacher);
 
         return $this->renderSchedulePdf(
@@ -300,7 +381,10 @@ class ScheduleController extends Controller
 
     public function downloadSiswaPdf(Request $request): HttpResponse
     {
-        $student = $request->user()->student?->load(['educationUnit:id,code,name', 'classroom:id,name,academic_year']);
+        $student = $request->user()->resolveStudent();
+        if ($student !== null && ! $this->mdmRepository->isLiveMode()) {
+            $student->load(['educationUnit:id,code,name', 'classroom:id,name,academic_year']);
+        }
         $schedules = $this->scheduleService->forSiswa($student);
 
         return $this->renderSchedulePdf(

@@ -13,6 +13,7 @@ use App\Models\Student;
 use App\Models\StudentGuardian;
 use App\Models\StudentStatusHistory;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use App\Support\StudentQueryBuilder;
 use Illuminate\Http\RedirectResponse;
@@ -23,6 +24,8 @@ use Inertia\Response;
 
 class StudentController extends Controller
 {
+    public function __construct(private readonly MdmRepository $mdmRepository) {}
+
     public function index(Request $request): Response
     {
         $this->authorize('viewAny', Student::class);
@@ -30,22 +33,37 @@ class StudentController extends Controller
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
         $canManage = $user->hasRole(UserRole::ADMIN_YAYASAN, UserRole::ADMIN_SEKOLAH);
+        $isLive = $this->mdmRepository->isLiveMode();
 
-        $classroomsQuery = Classroom::query()
-            ->with('educationUnit:id,code')
-            ->orderBy('name');
+        if ($isLive) {
+            $classrooms = $this->mdmRepository->classrooms();
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classrooms = $classrooms->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+            } elseif ($user->hasRole(UserRole::GURU)) {
+                $assignedIds = $user->assignedClassroomIds();
+                $classrooms = $classrooms->whereIn('id', $assignedIds !== [] ? $assignedIds : [0]);
+            }
+            $classrooms = $classrooms->sortBy('name')->values();
+            $students = StudentQueryBuilder::paginateFromMdm($request, 10);
+        } else {
+            $classroomsQuery = Classroom::query()
+                ->with('educationUnit:id,code')
+                ->orderBy('name');
 
-        if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
-            $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($user->hasRole(UserRole::GURU)) {
-            $assignedIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
-            $classroomsQuery->whereIn('id', $assignedIds !== [] ? $assignedIds : [0]);
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($user->hasRole(UserRole::GURU)) {
+                $assignedIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [];
+                $classroomsQuery->whereIn('id', $assignedIds !== [] ? $assignedIds : [0]);
+            }
+            $classrooms = $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']);
+            $students = StudentQueryBuilder::build($request)->paginate(10)->withQueryString();
         }
 
         return Inertia::render('students/index', [
-            'students' => StudentQueryBuilder::build($request)->paginate(10)->withQueryString(),
+            'students' => $students,
             'units' => $canManage ? MasterDataScope::accessibleUnits($user) : [],
-            'classrooms' => $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']),
+            'classrooms' => $classrooms,
             'academicYears' => $canManage ? MasterDataScope::accessibleAcademicYears($user) : [],
             'statuses' => $this->statusOptions(),
             'filters' => [
@@ -118,19 +136,22 @@ class StudentController extends Controller
     {
         $this->authorize('view', $student);
 
-        $student->load([
-            'educationUnit:id,code,name',
-            'classroom:id,name,grade_level,academic_year',
-            'entryAcademicYear:id,name',
-            'user:id,name,username,email,is_active',
-            'guardian',
-            'statusHistories.changedByUser:id,name',
-        ]);
+        $isLive = $this->mdmRepository->isLiveMode();
+        $student->load('statusHistories.changedByUser:id,name');
+        if (! $isLive) {
+            $student->load([
+                'educationUnit:id,code,name',
+                'classroom:id,name,grade_level,academic_year',
+                'entryAcademicYear:id,name',
+                'user:id,name,username,email,is_active',
+                'guardian',
+            ]);
+        }
 
         $canManage = $request->user()->can('update', $student);
         $availableUsers = [];
 
-        if ($canManage && $student->user_id === null) {
+        if (! $isLive && $canManage && $student->user_id === null) {
             $availableUsers = User::query()
                 ->whereHas('role', fn ($q) => $q->where('name', UserRole::SISWA->value))
                 ->whereDoesntHave('student')
@@ -146,6 +167,7 @@ class StudentController extends Controller
             'student' => $student,
             'statuses' => $this->statusOptions(),
             'canManage' => $canManage,
+            'mdmManaged' => $isLive,
             'availableUsers' => $availableUsers,
             'accountSetupInfo' => $request->session()->get('account_setup_info'),
         ]);

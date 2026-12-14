@@ -8,6 +8,7 @@ use App\Models\EducationUnit;
 use App\Models\ReportCard;
 use App\Models\ReportCardTemplate;
 use App\Models\Subject;
+use App\Services\MasterData\MdmRepository;
 use App\Services\ReportCardService;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -17,7 +18,10 @@ use Inertia\Response;
 
 class ReportCardTemplateController extends Controller
 {
-    public function __construct(private readonly ReportCardService $reportCardService) {}
+    public function __construct(
+        private readonly ReportCardService $reportCardService,
+        private readonly MdmRepository $mdmRepository
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -33,15 +37,23 @@ class ReportCardTemplateController extends Controller
             ? ($request->integer('education_unit_id') ?: ($units->firstWhere('code', 'SD')?->id ?? $units->first()->id))
             : ($user->education_unit_id ?? 0);
 
-        $unit = EducationUnit::query()->findOrFail($selectedUnitId);
+        $isLive = $this->mdmRepository->isLiveMode();
+        $unit = $isLive
+            ? ($this->mdmRepository->findUnit($selectedUnitId) ?? abort(404))
+            : EducationUnit::query()->findOrFail($selectedUnitId);
         $this->authorize('manageTemplate', [ReportCard::class, $unit]);
 
         $template = $this->reportCardService->resolveTemplateForUnit($unit);
 
-        $subjects = Subject::query()
-            ->where('education_unit_id', $unit->id)
-            ->orderBy('name')
-            ->get(['id', 'code', 'name', 'default_kkm', 'is_active']);
+        $subjects = $isLive
+            ? $this->mdmRepository->subjects()
+                ->where('education_unit_id', (int) $unit->id)
+                ->sortBy('name')
+                ->values()
+            : Subject::query()
+                ->where('education_unit_id', $unit->id)
+                ->orderBy('name')
+                ->get(['id', 'code', 'name', 'default_kkm', 'is_active']);
 
         $configuredBySubject = $template->templateSubjects->keyBy('subject_id');
 

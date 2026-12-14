@@ -51,7 +51,7 @@ class HandleInertiaRequests extends Middleware
                     'role' => $user->roleSlug(),
                     'role_label' => $user->roleLabel(),
                     'dashboard_route' => $user->dashboardRoute(),
-                    'education_unit' => ($effectiveUnit = $user->educationUnit ?? $user->teacher?->educationUnit) ? [
+                    'education_unit' => ($effectiveUnit = $user->educationUnit ?? $user->resolveTeacher()?->educationUnit) ? [
                         'id' => $effectiveUnit->id,
                         'code' => $effectiveUnit->code,
                         'name' => $effectiveUnit->name,

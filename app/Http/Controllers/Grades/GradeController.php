@@ -16,6 +16,7 @@ use App\Models\Semester;
 use App\Models\Student;
 use App\Models\Subject;
 use App\Services\AcademicGradeService;
+use App\Services\MasterData\MdmRepository;
 use App\Support\GradeQueryBuilder;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -27,7 +28,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GradeController extends Controller
 {
-    public function __construct(private readonly AcademicGradeService $gradeService) {}
+    public function __construct(
+        private readonly AcademicGradeService $gradeService,
+        private readonly MdmRepository $mdmRepository
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -36,32 +40,59 @@ class GradeController extends Controller
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
         $isGuru = $user->hasRole(UserRole::GURU);
+        $isLive = $this->mdmRepository->isLiveMode();
 
-        $classroomsQuery = Classroom::query()->orderBy('name');
-        $subjectsQuery = Subject::query()->orderBy('name');
+        if ($isLive) {
+            $classrooms = $this->mdmRepository->classrooms();
+            $subjects = $this->mdmRepository->subjects();
 
-        if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
-            $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
-            $subjectsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
-        } elseif ($isGuru) {
-            $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [0];
-            $assignedSubjectIds = $user->teacher?->assignments()->pluck('subject_id')->unique()->all() ?? [0];
-            $classroomsQuery->whereIn('id', $assignedClassroomIds ?: [0]);
-            $subjectsQuery->whereIn('id', $assignedSubjectIds ?: [0]);
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classrooms = $classrooms->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+                $subjects = $subjects->where('education_unit_id', (int) ($user->education_unit_id ?? 0));
+            } elseif ($isGuru) {
+                $assignments = $user->resolveTeacherAssignments();
+                $assignedClassroomIds = $assignments->pluck('classroom_id')->unique()->all();
+                $assignedSubjectIds = $assignments->pluck('subject_id')->unique()->all();
+                $classrooms = $classrooms->whereIn('id', $assignedClassroomIds ?: [0]);
+                $subjects = $subjects->whereIn('id', $assignedSubjectIds ?: [0]);
+            }
+
+            $classrooms = $classrooms->sortBy('name')->values();
+            $subjects = $subjects->sortBy('name')->values();
+            $academicYears = $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) ($user->education_unit_id ?? 0))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
+        } else {
+            $classroomsQuery = Classroom::query()->orderBy('name');
+            $subjectsQuery = Subject::query()->orderBy('name');
+
+            if ($user->hasRole(UserRole::ADMIN_SEKOLAH)) {
+                $classroomsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+                $subjectsQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            } elseif ($isGuru) {
+                $assignedClassroomIds = $user->teacher?->assignments()->pluck('classroom_id')->unique()->all() ?? [0];
+                $assignedSubjectIds = $user->teacher?->assignments()->pluck('subject_id')->unique()->all() ?? [0];
+                $classroomsQuery->whereIn('id', $assignedClassroomIds ?: [0]);
+                $subjectsQuery->whereIn('id', $assignedSubjectIds ?: [0]);
+            }
+
+            $classrooms = $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']);
+            $subjects = $subjectsQuery->get(['id', 'education_unit_id', 'code', 'name']);
+
+            $academicYears = AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->where(function ($sub) use ($user): void {
+                        $sub->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                    })
+                )
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
         }
-
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                ! $isFoundationAdmin,
-                fn ($q) => $q->where(function ($sub) use ($user): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
 
         $allFilteredGrades = GradeQueryBuilder::build($request)->get();
         $studentGroups = $allFilteredGrades
@@ -103,8 +134,8 @@ class GradeController extends Controller
             'grades' => GradeQueryBuilder::build($request)->paginate(12)->withQueryString(),
             'studentGroups' => $studentGroups,
             'units' => $isFoundationAdmin ? MasterDataScope::accessibleUnits($user) : [],
-            'classrooms' => $classroomsQuery->get(['id', 'education_unit_id', 'name', 'academic_year']),
-            'subjects' => $subjectsQuery->get(['id', 'education_unit_id', 'code', 'name']),
+            'classrooms' => $classrooms,
+            'subjects' => $subjects,
             'academicYears' => $academicYears,
             'filters' => [
                 'search' => (string) $request->string('search'),
@@ -129,46 +160,76 @@ class GradeController extends Controller
         $user = $request->user();
         $isGuru = $user->hasRole(UserRole::GURU);
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $isLive = $this->mdmRepository->isLiveMode();
 
-        $academicYears = AcademicYear::query()
-            ->with('semesters:id,academic_year_id,type,name,is_active')
-            ->when(
-                ! $isFoundationAdmin,
-                fn ($q) => $q->where(function ($sub) use ($user): void {
-                    $sub->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
-                })
-            )
-            ->orderByDesc('is_active')
-            ->orderByDesc('name')
-            ->get(['id', 'education_unit_id', 'name', 'is_active']);
+        if ($isLive) {
+            $academicYears = $this->mdmRepository->academicYears()
+                ->filter(fn (AcademicYear $y): bool => $isFoundationAdmin || $y->education_unit_id === null || (int) $y->education_unit_id === (int) ($user->education_unit_id ?? 0))
+                ->sortByDesc(fn (AcademicYear $y): string => ((int) $y->is_active) . '-' . $y->name)
+                ->values();
 
-        if ($isGuru) {
-            $assignments = $user->teacher?->assignments()
-                ->with(['classroom.educationUnit:id,code,name', 'subject:id,code,name,default_kkm'])
-                ->get() ?? collect();
-
-            $classrooms = $assignments->pluck('classroom')->filter()->unique('id')->values();
-            $subjects = $assignments->pluck('subject')->filter()->unique('id')->values();
-            $assignmentPairs = $assignments->map(fn ($a) => [
-                'classroom_id' => $a->classroom_id,
-                'subject_id' => $a->subject_id,
-            ])->values();
+            if ($isGuru) {
+                $assignments = $user->resolveTeacherAssignments();
+                $classrooms = $assignments->pluck('classroom')->filter()->unique('id')->values();
+                $subjects = $assignments->pluck('subject')->filter()->unique('id')->values();
+                $assignmentPairs = $assignments->map(fn ($a) => [
+                    'classroom_id' => $a->classroom_id,
+                    'subject_id' => $a->subject_id,
+                ])->values();
+            } else {
+                $classrooms = $this->mdmRepository->classrooms()
+                    ->where('is_active', true)
+                    ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                    ->sortBy('name')
+                    ->values();
+                $subjects = $this->mdmRepository->subjects()
+                    ->where('is_active', true)
+                    ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                    ->sortBy('name')
+                    ->values();
+                $assignmentPairs = null;
+            }
         } else {
-            $classrooms = Classroom::query()
-                ->with('educationUnit:id,code,name')
-                ->where('is_active', true)
-                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-                ->orderBy('name')
-                ->get(['id', 'education_unit_id', 'academic_year_id', 'name', 'academic_year']);
+            $academicYears = AcademicYear::query()
+                ->with('semesters:id,academic_year_id,type,name,is_active')
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->where(function ($sub) use ($user): void {
+                        $sub->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                    })
+                )
+                ->orderByDesc('is_active')
+                ->orderByDesc('name')
+                ->get(['id', 'education_unit_id', 'name', 'is_active']);
 
-            $subjects = Subject::query()
-                ->where('is_active', true)
-                ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
-                ->orderBy('name')
-                ->get(['id', 'education_unit_id', 'code', 'name', 'default_kkm']);
+            if ($isGuru) {
+                $assignments = $user->teacher?->assignments()
+                    ->with(['classroom.educationUnit:id,code,name', 'subject:id,code,name,default_kkm'])
+                    ->get() ?? collect();
 
-            $assignmentPairs = null;
+                $classrooms = $assignments->pluck('classroom')->filter()->unique('id')->values();
+                $subjects = $assignments->pluck('subject')->filter()->unique('id')->values();
+                $assignmentPairs = $assignments->map(fn ($a) => [
+                    'classroom_id' => $a->classroom_id,
+                    'subject_id' => $a->subject_id,
+                ])->values();
+            } else {
+                $classrooms = Classroom::query()
+                    ->with('educationUnit:id,code,name')
+                    ->where('is_active', true)
+                    ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                    ->orderBy('name')
+                    ->get(['id', 'education_unit_id', 'academic_year_id', 'name', 'academic_year']);
+
+                $subjects = Subject::query()
+                    ->where('is_active', true)
+                    ->when(! $isFoundationAdmin, fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0))
+                    ->orderBy('name')
+                    ->get(['id', 'education_unit_id', 'code', 'name', 'default_kkm']);
+
+                $assignmentPairs = null;
+            }
         }
 
         $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
@@ -189,8 +250,12 @@ class GradeController extends Controller
                 abort(403, 'Anda tidak memiliki penugasan untuk kelas dan mata pelajaran tersebut.');
             }
 
-            $classroom = Classroom::query()->findOrFail($selectedClassroomId);
-            $subject = Subject::query()->findOrFail($selectedSubjectId);
+            $classroom = $isLive
+                ? ($this->mdmRepository->findClassroom($selectedClassroomId) ?? abort(404))
+                : Classroom::query()->findOrFail($selectedClassroomId);
+            $subject = $isLive
+                ? ($this->mdmRepository->findSubject($selectedSubjectId) ?? abort(404))
+                : Subject::query()->findOrFail($selectedSubjectId);
 
             $kkm = $this->gradeService->resolveKkm($subject, $selectedYearId);
             $scale = $this->gradeService->resolveScaleForUnit($classroom->education_unit_id);
@@ -211,11 +276,17 @@ class GradeController extends Controller
                 ->get()
                 ->keyBy('student_id');
 
-            $students = Student::query()
-                ->where('classroom_id', $selectedClassroomId)
-                ->where('status', StudentStatus::AKTIF->value)
-                ->orderBy('full_name')
-                ->get(['id', 'nis', 'nisn', 'full_name', 'status']);
+            $students = $isLive
+                ? $this->mdmRepository->students()
+                    ->where('classroom_id', $selectedClassroomId)
+                    ->where('status', StudentStatus::AKTIF->value)
+                    ->sortBy('full_name')
+                    ->values()
+                : Student::query()
+                    ->where('classroom_id', $selectedClassroomId)
+                    ->where('status', StudentStatus::AKTIF->value)
+                    ->orderBy('full_name')
+                    ->get(['id', 'nis', 'nisn', 'full_name', 'status']);
 
             $roster = $students->map(function (Student $student) use ($existingGrades): array {
                 /** @var Grade|null $grade */
@@ -257,13 +328,18 @@ class GradeController extends Controller
     {
         $validated = $request->validated();
         $user = $request->user();
-        $classroom = Classroom::query()->findOrFail((int) $validated['classroom_id']);
-        $subject = Subject::query()->findOrFail((int) $validated['subject_id']);
+        $isLive = $this->mdmRepository->isLiveMode();
+        $classroom = $isLive
+            ? ($this->mdmRepository->findClassroom((int) $validated['classroom_id']) ?? abort(404))
+            : Classroom::query()->findOrFail((int) $validated['classroom_id']);
+        $subject = $isLive
+            ? ($this->mdmRepository->findSubject((int) $validated['subject_id']) ?? abort(404))
+            : Subject::query()->findOrFail((int) $validated['subject_id']);
         $academicYearId = (int) $validated['academic_year_id'];
         $semesterId = (int) $validated['semester_id'];
 
         $kkm = $this->gradeService->resolveKkm($subject, $academicYearId);
-        $teacherId = $user->teacher?->id;
+        $teacherId = $user->resolveTeacher()?->id;
 
         DB::transaction(function () use (
             $validated,

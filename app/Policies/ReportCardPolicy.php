@@ -75,16 +75,15 @@ class ReportCardPolicy
         }
 
         if ($user->hasRole(UserRole::GURU)) {
-            if ($student->classroom_id === null || $user->teacher === null) {
+            $teacher = $user->resolveTeacher();
+            if ($student->classroom_id === null || $teacher === null) {
                 return false;
             }
 
-            $teacherId = $user->teacher->id;
-            $isHomeroomColumn = $student->classroom()->where('homeroom_teacher_id', $teacherId)->exists();
-            $isHomeroomAssignment = $user->teacher->assignments()
-                ->where('classroom_id', $student->classroom_id)
-                ->where('is_homeroom', true)
-                ->exists();
+            $teacherId = (int) $teacher->id;
+            $isHomeroomColumn = (int) $student->classroom?->homeroom_teacher_id === $teacherId;
+            $isHomeroomAssignment = $user->resolveTeacherAssignments()
+                ->contains(fn ($a): bool => (int) $a->classroom_id === (int) $student->classroom_id && (bool) $a->is_homeroom);
 
             return $isHomeroomColumn || $isHomeroomAssignment;
         }

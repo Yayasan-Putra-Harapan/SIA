@@ -6,20 +6,24 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\RiskScoring\RiskScoringController;
 use App\Models\EducationUnit;
 use App\Services\DashboardSummaryService;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __construct(private readonly DashboardSummaryService $summaryService) {}
+    public function __construct(
+        private readonly DashboardSummaryService $summaryService,
+        private readonly MdmRepository $mdmRepository
+    ) {}
 
     public function index(Request $request): Response
     {
         $unit = $this->resolveAuthorizedUnit($request);
 
         return Inertia::render('dashboards/admin-sekolah', [
-            'unit' => $unit->loadCount(['teachers', 'students', 'classrooms']),
+            'unit' => $this->hydrateUnitCounts($unit),
             ...$this->summaryService->forAdminSekolah($unit, $request),
         ]);
     }
@@ -29,7 +33,7 @@ class DashboardController extends Controller
         $this->authorize('view', $educationUnit);
 
         return Inertia::render('dashboards/admin-sekolah', [
-            'unit' => $educationUnit->loadCount(['teachers', 'students', 'classrooms']),
+            'unit' => $this->hydrateUnitCounts($educationUnit),
         ]);
     }
 
@@ -38,8 +42,22 @@ class DashboardController extends Controller
         $unit = $this->resolveAuthorizedUnit($request);
 
         return Inertia::render('admin-sekolah/academic', [
-            'unit' => $unit->loadCount(['teachers', 'classrooms', 'subjects', 'students']),
+            'unit' => $this->hydrateUnitCounts($unit),
         ]);
+    }
+
+    private function hydrateUnitCounts(EducationUnit $unit): EducationUnit
+    {
+        if (! $this->mdmRepository->isLiveMode()) {
+            return $unit->loadCount(['teachers', 'students', 'classrooms', 'subjects']);
+        }
+
+        $unit->setAttribute('teachers_count', $this->mdmRepository->teachers()->where('education_unit_id', (int) $unit->id)->count());
+        $unit->setAttribute('students_count', $this->mdmRepository->students()->where('education_unit_id', (int) $unit->id)->count());
+        $unit->setAttribute('classrooms_count', $this->mdmRepository->classrooms()->where('education_unit_id', (int) $unit->id)->count());
+        $unit->setAttribute('subjects_count', $this->mdmRepository->subjects()->where('education_unit_id', (int) $unit->id)->count());
+
+        return $unit;
     }
 
     public function riskAnalysis(Request $request): Response
