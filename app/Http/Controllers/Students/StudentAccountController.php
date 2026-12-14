@@ -8,6 +8,8 @@ use App\Http\Requests\Students\ManageStudentAccountRequest;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\MasterData\MasterDataApiService;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -16,8 +18,56 @@ use Illuminate\Support\Str;
 
 class StudentAccountController extends Controller
 {
+    public function __construct(
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
+    ) {}
+
     public function store(ManageStudentAccountRequest $request, Student $student): RedirectResponse
     {
+        if ($this->mdmRepository->isLiveMode()) {
+            $validated = $request->validated();
+            if (($validated['mode'] ?? 'create') === 'create') {
+                $rawPassword = ! empty($validated['password']) ? (string) $validated['password'] : Str::password(12);
+                $res = $this->apiService->put('/siswa/' . $student->id, [
+                    'nisn' => $student->getAttribute('mdm_raw_nisn') ?? $student->nisn,
+                    'nis' => $student->nis,
+                    'nik' => $student->getAttribute('mdm_nik'),
+                    'nama_lengkap' => $student->full_name,
+                    'nama_panggilan' => $student->getAttribute('mdm_nama_panggilan'),
+                    'jenis_kelamin' => $student->gender ?? 'L',
+                    'tempat_lahir' => $student->birth_place ?? 'Purwokerto',
+                    'tanggal_lahir' => $student->birth_date?->format('Y-m-d') ?? '2010-01-01',
+                    'agama' => $student->religion,
+                    'unit_id' => (int) $student->education_unit_id,
+                    'orang_tua_id' => $student->getAttribute('mdm_orang_tua_id'),
+                    'no_hp' => $student->phone,
+                    'alamat' => $student->address ?? '-',
+                    'angkatan' => (int) ($student->getAttribute('mdm_angkatan') ?? now()->format('Y')),
+                    'status' => $student->getAttribute('mdm_raw_status') ?? 'aktif',
+                    'username' => trim((string) $validated['username']),
+                    'password' => $rawPassword,
+                ]);
+
+                if (! ($res['ok'] ?? false)) {
+                    $this->apiService->throwValidationException($res, [], 'username');
+                }
+
+                $this->mdmRepository->clearCache();
+
+                return back()
+                    ->with('success', 'Akun login siswa berhasil diperbarui di server Master Data (MDM).')
+                    ->with('account_setup_info', [
+                        'username' => trim((string) $validated['username']),
+                        'email' => $validated['email'] ?? $student->email,
+                        'temporary_password' => empty($validated['password']) ? $rawPassword : null,
+                        'reset_url' => null,
+                    ]);
+            }
+
+            return back()->with('error', 'Penautan akun pengguna pada mode integrasi MDM dikelola langsung dari portal MDM.');
+        }
+
         $validated = $request->validated();
 
         if ($validated['mode'] === 'link') {
@@ -93,6 +143,10 @@ class StudentAccountController extends Controller
     {
         $this->authorize('manageAccount', $student);
 
+        if ($this->mdmRepository->isLiveMode()) {
+            return back()->with('error', 'Aktivasi/nonaktifkan akun pengguna siswa dikelola terpusat di server MDM.');
+        }
+
         if ($student->user === null) {
             return back()->with('error', 'Siswa ini belum memiliki akun login.');
         }
@@ -109,6 +163,10 @@ class StudentAccountController extends Controller
     public function resetPassword(Student $student): RedirectResponse
     {
         $this->authorize('manageAccount', $student);
+
+        if ($this->mdmRepository->isLiveMode()) {
+            return back()->with('error', 'Reset password akun pengguna pada mode integrasi dilakukan melalui portal Master Data (MDM).');
+        }
 
         $user = $student->user;
 

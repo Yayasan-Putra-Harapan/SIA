@@ -24,7 +24,14 @@ class MdmPresenceVerifier extends DatabasePresenceVerifier
             return parent::getCount($collection, $column, $value, $excludeId, $idColumn, $extra);
         }
 
-        return $this->mdmRepository->existsInMdmTable((string) $collection, (string) $column, $value) ? 1 : 0;
+        return $this->mdmRepository->countInMdmTable(
+            (string) $collection,
+            (string) $column,
+            $value,
+            $excludeId,
+            $idColumn !== null ? (string) $idColumn : null,
+            $extra
+        );
     }
 
     /**
@@ -39,7 +46,7 @@ class MdmPresenceVerifier extends DatabasePresenceVerifier
 
         $count = 0;
         foreach (array_unique($values) as $value) {
-            if ($this->mdmRepository->existsInMdmTable((string) $collection, (string) $column, $value)) {
+            if ($this->mdmRepository->countInMdmTable((string) $collection, (string) $column, $value, null, null, $extra) > 0) {
                 $count++;
             }
         }

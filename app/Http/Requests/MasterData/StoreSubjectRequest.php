@@ -4,6 +4,7 @@ namespace App\Http\Requests\MasterData;
 
 use App\Enums\UserRole;
 use App\Models\Subject;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -45,11 +46,15 @@ class StoreSubjectRequest extends FormRequest
                 $unitId = MasterDataScope::resolveTargetUnitId($this->user(), $requestedUnitId);
                 $code = strtoupper(trim((string) $this->input('code')));
 
-                $exists = Subject::query()
-                    ->where('education_unit_id', $unitId)
-                    ->where('code', $code)
-                    ->whereNull('deleted_at')
-                    ->exists();
+                $repo = app(MdmRepository::class);
+                $exists = $repo->isLiveMode()
+                    ? $repo->subjects()->contains(fn (Subject $s): bool => (int) $s->education_unit_id === $unitId
+                        && strtoupper(trim((string) $s->code)) === $code)
+                    : Subject::query()
+                        ->where('education_unit_id', $unitId)
+                        ->where('code', $code)
+                        ->whereNull('deleted_at')
+                        ->exists();
 
                 if ($exists) {
                     $validator->errors()->add('code', 'Kode mata pelajaran sudah ada pada unit pendidikan ini.');

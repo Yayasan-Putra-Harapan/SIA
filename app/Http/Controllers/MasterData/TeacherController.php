@@ -8,17 +8,22 @@ use App\Http\Requests\MasterData\StoreTeacherRequest;
 use App\Http\Requests\MasterData\UpdateTeacherRequest;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class TeacherController extends Controller
 {
-    public function __construct(private readonly MdmRepository $mdmRepository) {}
+    public function __construct(
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -126,6 +131,46 @@ class TeacherController extends Controller
             isset($validated['education_unit_id']) ? (int) $validated['education_unit_id'] : null
         );
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->post('/guru', [
+                'nip' => $validated['nip'] ?? null,
+                'nuptk' => $validated['nuptk'] ?? null,
+                'nik' => $validated['nip'] ?? $validated['nuptk'] ?? ('3302' . now()->format('ymdHis')),
+                'nama' => trim((string) $validated['full_name']),
+                'jenis_kelamin' => $validated['gender'] ?? 'L',
+                'tempat_lahir' => $validated['birth_place'] ?? null,
+                'tanggal_lahir' => $validated['birth_date'] ?? '1990-01-01',
+                'unit_id' => $unitId,
+                'role' => 'guru',
+                'roles' => ['guru'],
+                'status_kepegawaian' => 'tetap',
+                'telepon' => $validated['phone'] ?? '',
+                'email' => $validated['email'] ?? '',
+                'alamat' => $validated['address'] ?? null,
+                'tanggal_masuk' => now()->toDateString(),
+                'is_aktif' => (bool) ($validated['is_active'] ?? true),
+                'password' => Str::password(16),
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'nama' => 'full_name',
+                    'jenis_kelamin' => 'gender',
+                    'tempat_lahir' => 'birth_place',
+                    'tanggal_lahir' => 'birth_date',
+                    'unit_id' => 'education_unit_id',
+                    'telepon' => 'phone',
+                    'alamat' => 'address',
+                ], 'email');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.teachers.index')
+                ->with('success', 'Data guru berhasil ditambahkan ke MDM.');
+        }
+
         Teacher::create([
             'education_unit_id' => $unitId,
             'user_id' => $validated['user_id'] ?? null,
@@ -183,6 +228,46 @@ class TeacherController extends Controller
             isset($validated['education_unit_id']) ? (int) $validated['education_unit_id'] : $teacher->education_unit_id
         );
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->put('/guru/' . $teacher->id, [
+                'nip' => $validated['nip'] ?? null,
+                'nuptk' => $validated['nuptk'] ?? null,
+                'nik' => $teacher->getAttribute('mdm_nik') ?: ($validated['nip'] ?? $validated['nuptk'] ?? ('3302' . str_pad((string) $teacher->id, 12, '0', STR_PAD_LEFT))),
+                'nama' => trim((string) $validated['full_name']),
+                'jenis_kelamin' => $validated['gender'] ?? $teacher->gender ?? 'L',
+                'tempat_lahir' => $validated['birth_place'] ?? null,
+                'tanggal_lahir' => $validated['birth_date'] ?? $teacher->birth_date?->format('Y-m-d') ?? '1990-01-01',
+                'unit_id' => $unitId,
+                'role' => $teacher->getAttribute('mdm_role') ?? 'guru',
+                'roles' => $teacher->getAttribute('mdm_roles') ?? ['guru'],
+                'status_kepegawaian' => $teacher->getAttribute('mdm_status_kepegawaian') ?? 'tetap',
+                'telepon' => $validated['phone'] ?? $teacher->phone ?? '',
+                'email' => $validated['email'] ?? $teacher->email ?? '',
+                'alamat' => $validated['address'] ?? null,
+                'pendidikan_terakhir' => $teacher->getAttribute('mdm_pendidikan_terakhir'),
+                'tanggal_masuk' => $teacher->getAttribute('mdm_tanggal_masuk') ?? now()->toDateString(),
+                'is_aktif' => (bool) ($validated['is_active'] ?? $teacher->is_active),
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'nama' => 'full_name',
+                    'jenis_kelamin' => 'gender',
+                    'tempat_lahir' => 'birth_place',
+                    'tanggal_lahir' => 'birth_date',
+                    'unit_id' => 'education_unit_id',
+                    'telepon' => 'phone',
+                    'alamat' => 'address',
+                ], 'email');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.teachers.index')
+                ->with('success', 'Data guru berhasil diperbarui di MDM.');
+        }
+
         $teacher->update([
             'education_unit_id' => $unitId,
             'user_id' => $validated['user_id'] ?? null,
@@ -207,8 +292,41 @@ class TeacherController extends Controller
     {
         $this->authorize('update', $teacher);
 
+        $nextActive = ! $teacher->is_active;
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->put('/guru/' . $teacher->id, [
+                'nip' => $teacher->nip,
+                'nuptk' => $teacher->nuptk,
+                'nik' => $teacher->getAttribute('mdm_nik') ?: ('3302' . str_pad((string) $teacher->id, 12, '0', STR_PAD_LEFT)),
+                'nama' => $teacher->full_name,
+                'jenis_kelamin' => $teacher->gender ?? 'L',
+                'tempat_lahir' => $teacher->birth_place,
+                'tanggal_lahir' => $teacher->birth_date?->format('Y-m-d') ?? '1990-01-01',
+                'unit_id' => (int) $teacher->education_unit_id,
+                'role' => $teacher->getAttribute('mdm_role') ?? 'guru',
+                'roles' => $teacher->getAttribute('mdm_roles') ?? ['guru'],
+                'status_kepegawaian' => $teacher->getAttribute('mdm_status_kepegawaian') ?? 'tetap',
+                'telepon' => $teacher->phone ?? '',
+                'email' => $teacher->email ?? '',
+                'alamat' => $teacher->address,
+                'pendidikan_terakhir' => $teacher->getAttribute('mdm_pendidikan_terakhir'),
+                'tanggal_masuk' => $teacher->getAttribute('mdm_tanggal_masuk') ?? now()->toDateString(),
+                'is_aktif' => $nextActive,
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal mengubah status guru di MDM.');
+            }
+
+            $this->mdmRepository->clearCache();
+            $statusLabel = $nextActive ? 'diaktifkan' : 'dinonaktifkan';
+
+            return back()->with('success', "Status guru {$teacher->full_name} berhasil {$statusLabel}.");
+        }
+
         $teacher->update([
-            'is_active' => ! $teacher->is_active,
+            'is_active' => $nextActive,
         ]);
 
         $statusLabel = $teacher->is_active ? 'diaktifkan' : 'dinonaktifkan';
@@ -219,6 +337,24 @@ class TeacherController extends Controller
     public function destroy(Teacher $teacher): RedirectResponse
     {
         $this->authorize('delete', $teacher);
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $hasAssignments = $this->mdmRepository->teacherAssignments()->where('teacher_id', (int) $teacher->id)->isNotEmpty();
+            $hasHomeroom = $this->mdmRepository->classrooms()->where('homeroom_teacher_id', (int) $teacher->id)->isNotEmpty();
+
+            if ($hasAssignments || $hasHomeroom) {
+                return back()->with('error', 'Data guru tidak dapat dihapus karena masih menjadi wali kelas atau memiliki penugasan mengajar.');
+            }
+
+            $res = $this->apiService->delete('/guru/' . $teacher->id);
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal menghapus data guru di MDM.');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Data guru berhasil dihapus dari MDM.');
+        }
 
         if ($teacher->hasDependencies()) {
             return back()->with('error', 'Data guru tidak dapat dihapus karena masih menjadi wali kelas atau memiliki penugasan mengajar.');
@@ -236,19 +372,52 @@ class TeacherController extends Controller
     {
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $isLive = $this->mdmRepository->isLiveMode();
 
-        // Hanya tampilkan akun login Guru yang belum ditautkan ke guru lain (atau yang sedang ditautkan ke guru ini)
-        $availableUsers = User::query()
-            ->whereHas('role', fn ($query) => $query->where('name', UserRole::GURU->value))
-            ->where(function ($query) use ($editingTeacher): void {
-                $query->whereDoesntHave('teacher');
-                if ($editingTeacher?->user_id !== null) {
-                    $query->orWhere('id', $editingTeacher->user_id);
-                }
-            })
-            ->when(! $isFoundationAdmin, fn ($query) => $query->where('education_unit_id', $user->education_unit_id ?? 0))
-            ->orderBy('name')
-            ->get(['id', 'name', 'username', 'email', 'education_unit_id']);
+        if ($isLive) {
+            $linkedUserIds = $this->mdmRepository->teachers()
+                ->pluck('user_id')
+                ->filter()
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+
+            $availableUsers = $this->mdmRepository->users()
+                ->filter(function (User $u) use ($linkedUserIds, $editingTeacher, $isFoundationAdmin, $user): bool {
+                    if (! $u->hasRole(UserRole::GURU)) {
+                        return false;
+                    }
+                    if (! $isFoundationAdmin && (int) $u->education_unit_id !== (int) ($user->education_unit_id ?? 0)) {
+                        return false;
+                    }
+                    if ($editingTeacher?->user_id !== null && (int) $u->id === (int) $editingTeacher->user_id) {
+                        return true;
+                    }
+
+                    return ! in_array((int) $u->id, $linkedUserIds, true);
+                })
+                ->sortBy('name')
+                ->map(fn (User $u): array => [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'username' => $u->username,
+                    'email' => $u->email,
+                    'education_unit_id' => $u->education_unit_id,
+                ])
+                ->values();
+        } else {
+            // Hanya tampilkan akun login Guru yang belum ditautkan ke guru lain (atau yang sedang ditautkan ke guru ini)
+            $availableUsers = User::query()
+                ->whereHas('role', fn ($query) => $query->where('name', UserRole::GURU->value))
+                ->where(function ($query) use ($editingTeacher): void {
+                    $query->whereDoesntHave('teacher');
+                    if ($editingTeacher?->user_id !== null) {
+                        $query->orWhere('id', $editingTeacher->user_id);
+                    }
+                })
+                ->when(! $isFoundationAdmin, fn ($query) => $query->where('education_unit_id', $user->education_unit_id ?? 0))
+                ->orderBy('name')
+                ->get(['id', 'name', 'username', 'email', 'education_unit_id']);
+        }
 
         return [
             'teacher' => null,

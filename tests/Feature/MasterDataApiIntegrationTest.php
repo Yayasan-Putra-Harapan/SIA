@@ -45,6 +45,13 @@ class MasterDataApiIntegrationTest extends TestCase
         config()->set('masterdata.token', 'secret-token-value-12345');
         config()->set('masterdata.timeout', 30);
 
+        Http::fake([
+            'https://gevano.my.id/api/v1/*' => Http::response([
+                'data' => [],
+                'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 0],
+            ], 200),
+        ]);
+
         $service = app(MasterDataApiService::class);
         $status = $service->configurationStatus();
 

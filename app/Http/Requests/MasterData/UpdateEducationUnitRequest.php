@@ -55,8 +55,21 @@ class UpdateEducationUnitRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $merged = [];
         if ($this->has('code')) {
-            $this->merge(['code' => strtoupper(trim((string) $this->input('code')))]);
+            $merged['code'] = strtoupper(trim((string) $this->input('code')));
+        }
+        if ($this->has('name')) {
+            $merged['name'] = trim((string) $this->input('name'));
+        }
+        if ($this->has('address')) {
+            $merged['address'] = trim((string) $this->input('address')) !== '' ? trim((string) $this->input('address')) : null;
+        }
+        if ($this->has('phone')) {
+            $merged['phone'] = trim((string) $this->input('phone')) !== '' ? trim((string) $this->input('phone')) : null;
+        }
+        if ($merged !== []) {
+            $this->merge($merged);
         }
     }
 

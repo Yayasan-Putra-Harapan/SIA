@@ -5,6 +5,7 @@ namespace App\Http\Requests\Grades;
 use App\Enums\UserRole;
 use App\Models\AssessmentComponent;
 use App\Models\Subject;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -40,10 +41,13 @@ class StoreAssessmentComponentRequest extends FormRequest
                 $subjectId = $this->filled('subject_id') ? (int) $this->input('subject_id') : null;
 
                 if ($subjectId !== null) {
-                    $subjectMatches = Subject::query()
-                        ->whereKey($subjectId)
-                        ->where('education_unit_id', $unitId)
-                        ->exists();
+                    $repo = app(MdmRepository::class);
+                    $subjectMatches = $repo->isLiveMode()
+                        ? (($s = $repo->findSubject($subjectId)) !== null && (int) $s->education_unit_id === $unitId)
+                        : Subject::query()
+                            ->whereKey($subjectId)
+                            ->where('education_unit_id', $unitId)
+                            ->exists();
 
                     if (! $subjectMatches) {
                         $validator->errors()->add('subject_id', 'Mata pelajaran tidak berasal dari unit yang dipilih.');

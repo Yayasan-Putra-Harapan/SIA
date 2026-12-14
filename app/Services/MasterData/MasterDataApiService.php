@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class MasterDataApiService
@@ -426,6 +427,187 @@ class MasterDataApiService
                 checkedAt: $checkedAt
             );
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function post(string $endpoint, array $payload = []): array
+    {
+        return $this->sendWriteRequest('POST', $endpoint, $payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function put(string $endpoint, array $payload = []): array
+    {
+        return $this->sendWriteRequest('PUT', $endpoint, $payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function patch(string $endpoint, array $payload = []): array
+    {
+        return $this->sendWriteRequest('PATCH', $endpoint, $payload);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function delete(string $endpoint): array
+    {
+        return $this->sendWriteRequest('DELETE', $endpoint, []);
+    }
+
+    /**
+     * Eksekusi POST / PUT / PATCH / DELETE JSON menuju REST API Master Data MDM.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function sendWriteRequest(string $method, string $endpoint, array $payload = []): array
+    {
+        $config = $this->configurationStatus();
+        $token = trim((string) config('masterdata.token', ''));
+        $normalizedEndpoint = '/' . ltrim($endpoint, '/');
+        $checkedAt = now()->toIso8601String();
+        $httpMethod = strtoupper($method);
+
+        if ($config['base_url'] === '') {
+            return $this->failureResult(
+                endpoint: $normalizedEndpoint,
+                httpStatus: null,
+                errorType: 'base_url_missing',
+                message: 'MASTER_DATA_API_BASE_URL belum dikonfigurasi pada file .env.',
+                checkedAt: $checkedAt
+            );
+        }
+
+        if ($token === '') {
+            return $this->failureResult(
+                endpoint: $normalizedEndpoint,
+                httpStatus: null,
+                errorType: 'token_missing',
+                message: 'MASTER_DATA_API_TOKEN pada file .env masih kosong.',
+                checkedAt: $checkedAt
+            );
+        }
+
+        $url = $config['base_url'] . $normalizedEndpoint;
+
+        try {
+            $client = $this->httpClient($token, $config['timeout']);
+            $options = $httpMethod === 'DELETE' && $payload === [] ? [] : ['json' => $payload];
+
+            /** @var Response $response */
+            $response = $client->send($httpMethod, $url, $options);
+            $body = $response->json();
+
+            if (! $response->successful()) {
+                $status = $response->status();
+                $serverMessage = is_array($body) && is_string($body['message'] ?? null)
+                    ? $this->redactToken($body['message'], $token)
+                    : null;
+                $errors = is_array($body) && is_array($body['errors'] ?? null)
+                    ? $body['errors']
+                    : [];
+
+                $failure = $this->failureResult(
+                    endpoint: $normalizedEndpoint,
+                    httpStatus: $status,
+                    errorType: $this->classifyHttpStatus($status),
+                    message: $this->formatHttpErrorMessage($status, $serverMessage),
+                    checkedAt: $checkedAt
+                );
+                $failure['errors'] = $errors;
+                $failure['server_message'] = $serverMessage;
+
+                return $failure;
+            }
+
+            $data = is_array($body) && is_array($body['data'] ?? null) ? $body['data'] : (is_array($body) ? $body : []);
+
+            return [
+                'ok' => true,
+                'endpoint' => $normalizedEndpoint,
+                'http_status' => $response->status(),
+                'error_type' => null,
+                'message' => is_array($body) && is_string($body['message'] ?? null)
+                    ? $body['message']
+                    : 'Operasi pada server Master Data berhasil.',
+                'checked_at' => $checkedAt,
+                'data' => $data,
+                'errors' => [],
+            ];
+        } catch (ConnectionException $e) {
+            $safeMessage = $this->redactToken($e->getMessage(), $token);
+            Log::warning('Master Data API write connection failure', [
+                'method' => $httpMethod,
+                'endpoint' => $normalizedEndpoint,
+                'error' => $safeMessage,
+            ]);
+
+            $failure = $this->failureResult(
+                endpoint: $normalizedEndpoint,
+                httpStatus: null,
+                errorType: 'connection_error',
+                message: 'Tidak dapat terhubung ke server Master Data. Perubahan belum tersimpan.',
+                checkedAt: $checkedAt
+            );
+            $failure['errors'] = [];
+
+            return $failure;
+        } catch (Throwable $e) {
+            $safeMessage = $this->redactToken($e->getMessage(), $token);
+            Log::error('Unexpected Master Data API write error', [
+                'method' => $httpMethod,
+                'endpoint' => $normalizedEndpoint,
+                'error' => $safeMessage,
+            ]);
+
+            $failure = $this->failureResult(
+                endpoint: $normalizedEndpoint,
+                httpStatus: null,
+                errorType: 'unexpected_error',
+                message: 'Terjadi kesalahan saat mengirim perubahan ke server Master Data.',
+                checkedAt: $checkedAt
+            );
+            $failure['errors'] = [];
+
+            return $failure;
+        }
+    }
+
+    /**
+     * Ubah error API MDM (422 atau error umum) menjadi ValidationException agar tampil rapi di form Inertia.
+     *
+     * @param  array<string, mixed>  $result
+     * @param  array<string, string>  $fieldMap
+     */
+    public function throwValidationException(array $result, array $fieldMap = [], string $fallbackField = 'error'): never
+    {
+        $rawErrors = is_array($result['errors'] ?? null) ? $result['errors'] : [];
+        $mapped = [];
+
+        foreach ($rawErrors as $apiField => $messages) {
+            $targetField = $fieldMap[(string) $apiField] ?? (string) $apiField;
+            $list = is_array($messages) ? array_values(array_map('strval', $messages)) : [(string) $messages];
+            if ($list !== []) {
+                $mapped[$targetField] = array_merge($mapped[$targetField] ?? [], $list);
+            }
+        }
+
+        if ($mapped === []) {
+            $message = (string) ($result['server_message'] ?? $result['message'] ?? 'Permintaan ke server Master Data gagal.');
+            $mapped[$fallbackField] = [$message];
+        }
+
+        throw ValidationException::withMessages($mapped);
     }
 
     /**

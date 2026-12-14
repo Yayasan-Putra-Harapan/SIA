@@ -14,6 +14,7 @@ use App\Models\Semester;
 use App\Models\Student;
 use App\Models\StudentGuardian;
 use App\Models\Subject;
+use App\Models\SubjectKkm;
 use App\Models\Teacher;
 use App\Models\TeacherAssignment;
 use App\Models\User;
@@ -345,6 +346,22 @@ class MdmRepository
 
     public function existsInMdmTable(string $table, string $column, mixed $value): bool
     {
+        return $this->countInMdmTable($table, $column, $value) > 0;
+    }
+
+    /**
+     * Hitung kemunculan nilai di koleksi MDM dengan mendukung excludeId dan kondisi ekstra (Rule::unique / exists).
+     *
+     * @param  array<string, mixed>  $extra
+     */
+    public function countInMdmTable(
+        string $table,
+        string $column,
+        mixed $value,
+        mixed $excludeId = null,
+        ?string $idColumn = null,
+        array $extra = []
+    ): int {
         $items = match ($table) {
             'education_units' => $this->units(),
             'academic_years' => $this->academicYears(),
@@ -361,12 +378,59 @@ class MdmRepository
         };
 
         if ($items === null) {
-            return false;
+            return 0;
         }
 
-        $target = is_numeric($value) && $column === 'id' ? (int) $value : $value;
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            return 0;
+        }
 
-        return $items->contains(fn ($item): bool => data_get($item, $column) == $target);
+        $resolvedIdColumn = $idColumn ?: 'id';
+        $normalizedTarget = is_string($value) ? mb_strtolower(trim($value)) : $value;
+
+        return $items->filter(function ($item) use ($column, $value, $normalizedTarget, $excludeId, $resolvedIdColumn, $extra): bool {
+            if ($excludeId !== null && $excludeId !== 'NULL') {
+                $itemId = data_get($item, $resolvedIdColumn);
+                if ($itemId !== null && (string) $itemId === (string) $excludeId) {
+                    return false;
+                }
+            }
+
+            $itemVal = data_get($item, $column);
+            if ($itemVal === null || (is_string($itemVal) && trim($itemVal) === '')) {
+                return false;
+            }
+
+            $matchesValue = is_string($value) && is_string($itemVal)
+                ? mb_strtolower(trim($itemVal)) === $normalizedTarget
+                : $itemVal == $value;
+
+            if (! $matchesValue) {
+                return false;
+            }
+
+            foreach ($extra as $extraCol => $extraVal) {
+                $colVal = data_get($item, (string) $extraCol);
+                if ($extraVal === 'NULL' || $extraVal === null) {
+                    if ($colVal !== null) {
+                        return false;
+                    }
+                } elseif ($extraVal === 'NOT_NULL') {
+                    if ($colVal === null) {
+                        return false;
+                    }
+                } elseif (is_string($extraVal) && str_starts_with($extraVal, '!')) {
+                    $negated = substr($extraVal, 1);
+                    if ((string) $colVal === $negated) {
+                        return false;
+                    }
+                } elseif ($colVal != $extraVal) {
+                    return false;
+                }
+            }
+
+            return true;
+        })->count();
     }
 
     /**
@@ -776,6 +840,8 @@ class MdmRepository
             'phone' => Str::limit((string) ($item['telepon'] ?? ''), 30, '') ?: null,
             'is_active' => (bool) ($item['is_aktif'] ?? true),
             'principal_name' => $this->cleanString($item['kepala_sekolah'] ?? null),
+            'mdm_raw_level' => $rawLevel !== '' ? $rawLevel : strtoupper($localLevel),
+            'mdm_email' => $this->normalizeEmail($item['email'] ?? null),
         ]);
     }
 
@@ -839,6 +905,8 @@ class MdmRepository
                     'start_date' => $this->parseDate($row['tanggal_mulai'] ?? null),
                     'end_date' => $this->parseDate($row['tanggal_selesai'] ?? null),
                     'is_active' => (bool) ($row['is_aktif'] ?? false),
+                    'mdm_kode' => $this->cleanString($row['kode'] ?? null),
+                    'mdm_nama' => $this->cleanString($row['nama'] ?? null),
                 ]);
 
                 // Attach shallow semester without back-reference to AcademicYear to avoid JSON recursion cycle
@@ -915,6 +983,12 @@ class MdmRepository
                 'phone' => Str::limit((string) ($item['telepon'] ?? ''), 30, '') ?: null,
                 'email' => $this->normalizeEmail($item['email'] ?? null),
                 'is_active' => (bool) ($item['is_aktif'] ?? true),
+                'mdm_nik' => $this->cleanString($item['nik'] ?? null),
+                'mdm_role' => $this->cleanString($item['role'] ?? null) ?? 'guru',
+                'mdm_roles' => is_array($item['roles'] ?? null) ? $item['roles'] : ['guru'],
+                'mdm_status_kepegawaian' => $this->cleanString($item['status_kepegawaian'] ?? null) ?? 'tetap',
+                'mdm_tanggal_masuk' => $this->parseDate($item['tanggal_masuk'] ?? null),
+                'mdm_pendidikan_terakhir' => $this->cleanString($item['pendidikan_terakhir'] ?? null),
             ]);
 
             $teacher->setRelation('educationUnit', $unit);
@@ -934,6 +1008,16 @@ class MdmRepository
         $fallbackUnit = collect($units)->first();
         $subjects = [];
 
+        $localKkms = [];
+        if (Schema::hasTable('subject_kkms')) {
+            $localKkms = SubjectKkm::query()
+                ->orderByDesc('academic_year_id')
+                ->get(['subject_id', 'kkm'])
+                ->unique('subject_id')
+                ->pluck('kkm', 'subject_id')
+                ->all();
+        }
+
         foreach ($items as $item) {
             $mdmId = (int) ($item['id'] ?? 0);
             $unitId = (int) ($item['unit_id'] ?? ($item['unit']['id'] ?? 0));
@@ -952,8 +1036,11 @@ class MdmRepository
                 'code' => $code,
                 'name' => $name,
                 'subject_group' => Str::limit((string) ($item['kelompok'] ?? ''), 60, '') ?: null,
-                'default_kkm' => 75.00,
+                'default_kkm' => isset($localKkms[$mdmId]) ? (float) $localKkms[$mdmId] : 75.00,
                 'is_active' => true,
+                'mdm_kelompok' => $this->cleanString($item['kelompok'] ?? null) ?? 'wajib',
+                'mdm_beban_jam' => max(1, (int) ($item['beban_jam'] ?? 2)),
+                'mdm_keterangan' => $this->cleanString($item['keterangan'] ?? null),
             ]);
 
             $subject->setRelation('educationUnit', $unit);
@@ -1017,6 +1104,10 @@ class MdmRepository
                 'homeroom_teacher_id' => $homeroomTeacher?->id,
                 'semester_id' => $semester?->id,
                 'is_active' => $semester ? (bool) $semester->is_active : true,
+                'mdm_kode_kelas' => $this->cleanString($item['kode_kelas'] ?? null),
+                'mdm_kapasitas' => max(1, (int) ($item['kapasitas'] ?? 30)),
+                'mdm_tahun_ajaran_id' => $semId > 0 ? $semId : $semester?->id,
+                'mdm_tingkat' => is_numeric($item['tingkat'] ?? null) ? (int) $item['tingkat'] : 1,
             ]);
 
             $classroom->setRelation('educationUnit', $unit);
@@ -1263,6 +1354,12 @@ class MdmRepository
                 'status' => $localStatus,
                 'enrolled_at' => $entryYear?->start_date?->toDateString() ?? null,
                 'left_at' => null,
+                'mdm_nik' => $this->cleanString($item['nik'] ?? null),
+                'mdm_nama_panggilan' => $this->cleanString($item['nama_panggilan'] ?? null),
+                'mdm_orang_tua_id' => ($orangTuaId = (int) ($item['orang_tua_id'] ?? 0)) > 0 ? $orangTuaId : null,
+                'mdm_angkatan' => is_numeric($item['angkatan'] ?? null) ? (int) $item['angkatan'] : (int) now()->format('Y'),
+                'mdm_raw_status' => $rawStatus !== '' ? $rawStatus : 'aktif',
+                'mdm_raw_nisn' => $this->cleanString($item['nisn'] ?? null),
             ]);
 
             $student->setRelation('educationUnit', $unit);

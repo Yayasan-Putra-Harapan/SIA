@@ -10,6 +10,7 @@ use App\Models\ClassSchedule;
 use App\Models\Classroom;
 use App\Models\Subject;
 use App\Models\Teacher;
+use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MdmRepository;
 use App\Services\ScheduleService;
 use App\Support\MasterDataScope;
@@ -25,7 +26,8 @@ class ScheduleController extends Controller
 {
     public function __construct(
         private readonly ScheduleService $scheduleService,
-        private readonly MdmRepository $mdmRepository
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
     ) {}
 
     public function index(Request $request): Response
@@ -188,6 +190,16 @@ class ScheduleController extends Controller
             return back()->with('error', $conflict);
         }
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->post('/jadwal-pelajaran', $this->buildMdmSchedulePayload($validated));
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, $this->mdmScheduleFieldMap(), 'classroom_id');
+            }
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Jadwal pelajaran berhasil ditambahkan ke MDM.');
+        }
+
         ClassSchedule::create([
             'education_unit_id' => (int) $validated['education_unit_id'],
             'academic_year_id' => (int) $validated['academic_year_id'],
@@ -224,6 +236,16 @@ class ScheduleController extends Controller
             return back()->with('error', $conflict);
         }
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->put('/jadwal-pelajaran/' . $schedule->id, $this->buildMdmSchedulePayload($validated));
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, $this->mdmScheduleFieldMap(), 'classroom_id');
+            }
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Jadwal pelajaran berhasil diperbarui di MDM.');
+        }
+
         $schedule->update([
             'education_unit_id' => (int) $validated['education_unit_id'],
             'academic_year_id' => (int) $validated['academic_year_id'],
@@ -245,9 +267,56 @@ class ScheduleController extends Controller
     public function destroy(ClassSchedule $schedule): RedirectResponse
     {
         $this->authorize('delete', $schedule);
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->delete('/jadwal-pelajaran/' . $schedule->id);
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal menghapus jadwal pelajaran di MDM.');
+            }
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Jadwal pelajaran berhasil dihapus dari MDM.');
+        }
+
         $schedule->delete();
 
         return back()->with('success', 'Jadwal pelajaran berhasil dihapus.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function buildMdmSchedulePayload(array $validated): array
+    {
+        $dayMap = [1 => 'senin', 2 => 'selasa', 3 => 'rabu', 4 => 'kamis', 5 => 'jumat', 6 => 'sabtu'];
+
+        return [
+            'kelas_id' => (int) $validated['classroom_id'],
+            'mata_pelajaran_id' => (int) $validated['subject_id'],
+            'guru_id' => ! empty($validated['teacher_id']) ? (int) $validated['teacher_id'] : null,
+            'hari' => $dayMap[(int) $validated['day_of_week']] ?? 'senin',
+            'jam_mulai' => substr((string) $validated['start_time'], 0, 5),
+            'jam_selesai' => substr((string) $validated['end_time'], 0, 5),
+            'is_aktif' => (bool) ($validated['is_active'] ?? true),
+            'keterangan' => $validated['notes'] ?? $validated['room'] ?? null,
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function mdmScheduleFieldMap(): array
+    {
+        return [
+            'kelas_id' => 'classroom_id',
+            'mata_pelajaran_id' => 'subject_id',
+            'guru_id' => 'teacher_id',
+            'hari' => 'day_of_week',
+            'jam_mulai' => 'start_time',
+            'jam_selesai' => 'end_time',
+            'keterangan' => 'notes',
+        ];
     }
 
     public function guruSchedule(Request $request): Response

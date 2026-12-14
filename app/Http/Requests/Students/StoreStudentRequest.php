@@ -6,6 +6,7 @@ use App\Enums\StudentStatus;
 use App\Enums\UserRole;
 use App\Models\Classroom;
 use App\Models\Student;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -18,25 +19,63 @@ class StoreStudentRequest extends FormRequest
         return $this->user()?->hasRole(UserRole::ADMIN_YAYASAN, UserRole::ADMIN_SEKOLAH) ?? false;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $normalizeEmpty = static function (mixed $value): ?string {
+            if ($value === null) {
+                return null;
+            }
+            $trimmed = trim((string) $value);
+
+            return $trimmed === '' ? null : $trimmed;
+        };
+
+        $nisn = $normalizeEmpty($this->input('nisn'));
+        if ($nisn === '0000000000') {
+            $nisn = null;
+        }
+
+        $this->merge([
+            'nis' => $normalizeEmpty($this->input('nis')),
+            'nisn' => $nisn,
+            'full_name' => trim((string) $this->input('full_name')),
+            'birth_place' => $normalizeEmpty($this->input('birth_place')),
+            'birth_date' => $normalizeEmpty($this->input('birth_date')),
+            'religion' => $normalizeEmpty($this->input('religion')),
+            'address' => $normalizeEmpty($this->input('address')),
+            'phone' => $normalizeEmpty($this->input('phone')),
+            'email' => ($email = $normalizeEmpty($this->input('email'))) !== null ? strtolower($email) : null,
+            'enrolled_at' => $normalizeEmpty($this->input('enrolled_at')),
+            'left_at' => $normalizeEmpty($this->input('left_at')),
+            'father_name' => $normalizeEmpty($this->input('father_name')),
+            'mother_name' => $normalizeEmpty($this->input('mother_name')),
+            'guardian_name' => $normalizeEmpty($this->input('guardian_name')),
+            'parent_phone' => $normalizeEmpty($this->input('parent_phone')),
+            'parent_address' => $normalizeEmpty($this->input('parent_address')),
+        ]);
+    }
+
     /**
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
+        $isLive = app(MdmRepository::class)->isLiveMode();
+
         return [
             'education_unit_id' => ['nullable', 'integer', 'exists:education_units,id'],
             'entry_academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
             'classroom_id' => ['nullable', 'integer', 'exists:classrooms,id'],
-            'nis' => ['required', 'string', 'max:30', Rule::unique(Student::class, 'nis')->whereNull('deleted_at')],
-            'nisn' => ['nullable', 'string', 'max:30', Rule::unique(Student::class, 'nisn')->whereNull('deleted_at')],
+            'nis' => [$isLive ? 'nullable' : 'required', 'string', 'max:30', Rule::unique(Student::class, 'nis')->whereNull('deleted_at')],
+            'nisn' => [$isLive ? 'required' : 'nullable', 'string', 'max:30', Rule::unique(Student::class, 'nisn')->whereNull('deleted_at')],
             'full_name' => ['required', 'string', 'max:150'],
             'gender' => ['required', Rule::in(['L', 'P'])],
-            'birth_place' => ['nullable', 'string', 'max:100'],
-            'birth_date' => ['nullable', 'date'],
+            'birth_place' => [$isLive ? 'required' : 'nullable', 'string', 'max:100'],
+            'birth_date' => [$isLive ? 'required' : 'nullable', 'date', 'before:today'],
             'religion' => ['nullable', 'string', 'max:40'],
-            'address' => ['nullable', 'string', 'max:255'],
+            'address' => [$isLive ? 'required' : 'nullable', 'string', 'max:500'],
             'phone' => ['nullable', 'string', 'max:30'],
-            'email' => ['nullable', 'email', 'max:150', Rule::unique(Student::class, 'email')->whereNull('deleted_at')],
+            'email' => ['nullable', 'string', 'lowercase', 'email', 'max:150', Rule::unique(Student::class, 'email')->whereNull('deleted_at')],
             'status' => ['required', Rule::in(StudentStatus::values())],
             'enrolled_at' => ['nullable', 'date'],
             'left_at' => ['nullable', 'date', 'after_or_equal:enrolled_at'],
@@ -56,7 +95,12 @@ class StoreStudentRequest extends FormRequest
                 $unitId = MasterDataScope::resolveTargetUnitId($this->user(), $requestedUnitId);
 
                 if ($this->filled('classroom_id')) {
-                    $classroom = Classroom::query()->find((int) $this->input('classroom_id'));
+                    $repo = app(MdmRepository::class);
+                    $classroomId = (int) $this->input('classroom_id');
+                    $classroom = $repo->isLiveMode()
+                        ? $repo->findClassroom($classroomId)
+                        : Classroom::query()->find($classroomId);
+
                     if ($classroom !== null && (int) $classroom->education_unit_id !== $unitId) {
                         $validator->errors()->add('classroom_id', 'Kelas yang dipilih tidak berasal dari unit pendidikan yang sama.');
                     }
@@ -73,9 +117,14 @@ class StoreStudentRequest extends FormRequest
         return [
             'nis.required' => 'NIS wajib diisi.',
             'nis.unique' => 'NIS sudah terdaftar pada siswa lain.',
+            'nisn.required' => 'NISN wajib diisi untuk sinkronisasi dengan MDM.',
             'nisn.unique' => 'NISN sudah terdaftar pada siswa lain.',
             'full_name.required' => 'Nama lengkap siswa wajib diisi.',
             'gender.required' => 'Jenis kelamin wajib dipilih.',
+            'birth_place.required' => 'Tempat lahir wajib diisi.',
+            'birth_date.required' => 'Tanggal lahir wajib diisi.',
+            'birth_date.before' => 'Tanggal lahir harus sebelum hari ini.',
+            'address.required' => 'Alamat siswa wajib diisi.',
             'email.email' => 'Format email tidak valid.',
             'email.unique' => 'Email sudah terdaftar pada siswa lain.',
             'status.required' => 'Status siswa wajib dipilih.',

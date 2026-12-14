@@ -13,6 +13,7 @@ use App\Models\GradeScale;
 use App\Models\Subject;
 use App\Models\Teacher;
 use App\Models\TeacherAssignment;
+use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -22,7 +23,10 @@ use Inertia\Response;
 
 class GradeConfigController extends Controller
 {
-    public function __construct(private readonly MdmRepository $mdmRepository) {}
+    public function __construct(
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -169,6 +173,27 @@ class GradeConfigController extends Controller
     {
         $validated = $request->validated();
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->post('/guru-mapel', [
+                'kelas_id' => (int) $validated['classroom_id'],
+                'mata_pelajaran_id' => (int) $validated['subject_id'],
+                'guru_id' => (int) $validated['teacher_id'],
+                'is_aktif' => true,
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'kelas_id' => 'classroom_id',
+                    'mata_pelajaran_id' => 'subject_id',
+                    'guru_id' => 'teacher_id',
+                ], 'subject_id');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Penugasan mengajar guru berhasil ditambahkan ke MDM.');
+        }
+
         TeacherAssignment::create([
             'teacher_id' => (int) $validated['teacher_id'],
             'classroom_id' => (int) $validated['classroom_id'],
@@ -183,13 +208,25 @@ class GradeConfigController extends Controller
     {
         $this->authorize('configure', Grade::class);
 
-        $teacherAssignment->loadMissing('classroom');
+        if (! $this->mdmRepository->isLiveMode()) {
+            $teacherAssignment->loadMissing('classroom');
+        }
 
         if (
             ! MasterDataScope::isFoundationAdmin($request->user())
             && (int) $request->user()->education_unit_id !== (int) $teacherAssignment->classroom?->education_unit_id
         ) {
             abort(403, 'Anda tidak memiliki hak akses untuk menghapus penugasan unit lain.');
+        }
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->delete('/guru-mapel/' . $teacherAssignment->id);
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal menghapus penugasan guru di MDM.');
+            }
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Penugasan mengajar guru berhasil dihapus dari MDM.');
         }
 
         $teacherAssignment->delete();

@@ -54,6 +54,7 @@ interface StudentFormProps {
     statuses: Array<{ value: string; label: string }>;
     isFoundationAdmin: boolean;
     defaultUnitId: number | null;
+    mdmLiveMode?: boolean;
 }
 
 export default function StudentForm({
@@ -64,6 +65,7 @@ export default function StudentForm({
     statuses,
     isFoundationAdmin,
     defaultUnitId,
+    mdmLiveMode = false,
 }: StudentFormProps) {
     const isEdit = student !== null;
 
@@ -121,7 +123,7 @@ export default function StudentForm({
             education_unit_id: Number(d.education_unit_id),
             entry_academic_year_id: d.entry_academic_year_id !== 'none' ? Number(d.entry_academic_year_id) : null,
             classroom_id: d.classroom_id !== 'none' ? Number(d.classroom_id) : null,
-            nis: d.nis,
+            nis: d.nis || null,
             nisn: d.nisn || null,
             full_name: d.full_name,
             gender: d.gender,
@@ -174,24 +176,25 @@ export default function StudentForm({
                         </CardHeader>
                         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             <div className="space-y-2">
-                                <Label htmlFor="nis">NIS *</Label>
+                                <Label htmlFor="nis">{mdmLiveMode ? 'NIS (Opsional)' : 'NIS *'}</Label>
                                 <Input
                                     id="nis"
                                     value={form.data.nis}
                                     onChange={(e) => form.setData('nis', e.target.value)}
                                     placeholder="Nomor Induk Siswa"
-                                    required
+                                    required={!mdmLiveMode}
                                 />
                                 <InputError message={form.errors.nis} />
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="nisn">NISN (Opsional)</Label>
+                                <Label htmlFor="nisn">{mdmLiveMode ? 'NISN *' : 'NISN (Opsional)'}</Label>
                                 <Input
                                     id="nisn"
                                     value={form.data.nisn}
                                     onChange={(e) => form.setData('nisn', e.target.value)}
                                     placeholder="10 digit NISN"
+                                    required={mdmLiveMode}
                                 />
                                 <InputError message={form.errors.nisn} />
                             </div>
@@ -234,23 +237,25 @@ export default function StudentForm({
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="birth_place">Tempat Lahir</Label>
+                                <Label htmlFor="birth_place">{mdmLiveMode ? 'Tempat Lahir *' : 'Tempat Lahir'}</Label>
                                 <Input
                                     id="birth_place"
                                     value={form.data.birth_place}
                                     onChange={(e) => form.setData('birth_place', e.target.value)}
                                     placeholder="Purwokerto"
+                                    required={mdmLiveMode}
                                 />
                                 <InputError message={form.errors.birth_place} />
                             </div>
 
                             <div className="space-y-2">
-                                <Label htmlFor="birth_date">Tanggal Lahir</Label>
+                                <Label htmlFor="birth_date">{mdmLiveMode ? 'Tanggal Lahir *' : 'Tanggal Lahir'}</Label>
                                 <Input
                                     id="birth_date"
                                     type="date"
                                     value={form.data.birth_date}
                                     onChange={(e) => form.setData('birth_date', e.target.value)}
+                                    required={mdmLiveMode}
                                 />
                                 <InputError message={form.errors.birth_date} />
                             </div>
@@ -279,12 +284,13 @@ export default function StudentForm({
                             </div>
 
                             <div className="space-y-2 sm:col-span-2">
-                                <Label htmlFor="address">Alamat Siswa</Label>
+                                <Label htmlFor="address">{mdmLiveMode ? 'Alamat Siswa *' : 'Alamat Siswa'}</Label>
                                 <Input
                                     id="address"
                                     value={form.data.address}
                                     onChange={(e) => form.setData('address', e.target.value)}
                                     placeholder="Alamat lengkap tempat tinggal"
+                                    required={mdmLiveMode}
                                 />
                                 <InputError message={form.errors.address} />
                             </div>

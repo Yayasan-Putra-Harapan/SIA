@@ -5,6 +5,7 @@ namespace App\Http\Requests\MasterData;
 use App\Enums\UserRole;
 use App\Models\Classroom;
 use App\Models\Teacher;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -14,6 +15,15 @@ class StoreClassroomRequest extends FormRequest
     public function authorize(): bool
     {
         return $this->user()?->hasRole(UserRole::ADMIN_YAYASAN, UserRole::ADMIN_SEKOLAH) ?? false;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'name' => trim((string) $this->input('name')),
+            'grade_level' => trim((string) $this->input('grade_level')) !== '' ? trim((string) $this->input('grade_level')) : null,
+            'homeroom_teacher_id' => $this->filled('homeroom_teacher_id') ? $this->input('homeroom_teacher_id') : null,
+        ]);
     }
 
     /**
@@ -40,22 +50,30 @@ class StoreClassroomRequest extends FormRequest
                 $yearId = (int) $this->input('academic_year_id');
                 $name = trim((string) $this->input('name'));
 
-                $exists = Classroom::query()
-                    ->where('education_unit_id', $unitId)
-                    ->where('academic_year_id', $yearId)
-                    ->where('name', $name)
-                    ->whereNull('deleted_at')
-                    ->exists();
+                $repo = app(MdmRepository::class);
+                $exists = $repo->isLiveMode()
+                    ? $repo->classrooms()->contains(fn (Classroom $c): bool => (int) $c->education_unit_id === $unitId
+                        && (int) $c->academic_year_id === $yearId
+                        && mb_strtolower(trim((string) $c->name)) === mb_strtolower($name))
+                    : Classroom::query()
+                        ->where('education_unit_id', $unitId)
+                        ->where('academic_year_id', $yearId)
+                        ->where('name', $name)
+                        ->whereNull('deleted_at')
+                        ->exists();
 
                 if ($exists) {
                     $validator->errors()->add('name', 'Nama kelas sudah ada pada unit dan tahun ajaran ini.');
                 }
 
                 if ($this->filled('homeroom_teacher_id')) {
-                    $teacherBelongsToUnit = Teacher::query()
-                        ->whereKey((int) $this->input('homeroom_teacher_id'))
-                        ->where('education_unit_id', $unitId)
-                        ->exists();
+                    $teacherId = (int) $this->input('homeroom_teacher_id');
+                    $teacherBelongsToUnit = $repo->isLiveMode()
+                        ? (($t = $repo->findTeacher($teacherId)) !== null && (int) $t->education_unit_id === $unitId)
+                        : Teacher::query()
+                            ->whereKey($teacherId)
+                            ->where('education_unit_id', $unitId)
+                            ->exists();
 
                     if (! $teacherBelongsToUnit) {
                         $validator->errors()->add('homeroom_teacher_id', 'Wali kelas harus berasal dari unit pendidikan yang sama.');

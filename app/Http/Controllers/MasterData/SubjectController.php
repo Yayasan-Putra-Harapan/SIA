@@ -9,6 +9,7 @@ use App\Http\Requests\MasterData\UpsertSubjectKkmRequest;
 use App\Models\AcademicYear;
 use App\Models\Subject;
 use App\Models\SubjectKkm;
+use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,10 @@ use Inertia\Response;
 
 class SubjectController extends Controller
 {
-    public function __construct(private readonly MdmRepository $mdmRepository) {}
+    public function __construct(
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -138,6 +142,50 @@ class SubjectController extends Controller
             isset($validated['education_unit_id']) ? (int) $validated['education_unit_id'] : null
         );
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->post('/mata-pelajaran', [
+                'kode_mapel' => $validated['code'],
+                'nama_mapel' => trim((string) $validated['name']),
+                'unit_id' => $unitId,
+                'kelompok' => 'wajib',
+                'beban_jam' => 2,
+                'keterangan' => null,
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'kode_mapel' => 'code',
+                    'nama_mapel' => 'name',
+                    'unit_id' => 'education_unit_id',
+                ], 'code');
+            }
+
+            $createdId = (int) ($res['data']['id'] ?? 0);
+            $kkmYearId = ! empty($validated['academic_year_id'])
+                ? (int) $validated['academic_year_id']
+                : $this->mdmRepository->activeAcademicYear()?->id;
+
+            if ($createdId > 0 && $kkmYearId !== null) {
+                SubjectKkm::updateOrCreate(
+                    [
+                        'subject_id' => $createdId,
+                        'academic_year_id' => (int) $kkmYearId,
+                    ],
+                    [
+                        'education_unit_id' => $unitId,
+                        'kkm' => (float) $validated['default_kkm'],
+                        'notes' => 'KKM awal saat pembuatan mata pelajaran',
+                    ]
+                );
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.subjects.index')
+                ->with('success', 'Mata pelajaran berhasil ditambahkan ke MDM.');
+        }
+
         DB::transaction(function () use ($validated, $unitId): void {
             $subject = Subject::create([
                 'education_unit_id' => $unitId,
@@ -216,6 +264,46 @@ class SubjectController extends Controller
             isset($validated['education_unit_id']) ? (int) $validated['education_unit_id'] : $subject->education_unit_id
         );
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->put('/mata-pelajaran/' . $subject->id, [
+                'kode_mapel' => $validated['code'],
+                'nama_mapel' => trim((string) $validated['name']),
+                'unit_id' => $unitId,
+                'kelompok' => $subject->getAttribute('mdm_kelompok') ?? 'wajib',
+                'beban_jam' => (int) ($subject->getAttribute('mdm_beban_jam') ?? 2),
+                'keterangan' => $subject->getAttribute('mdm_keterangan'),
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'kode_mapel' => 'code',
+                    'nama_mapel' => 'name',
+                    'unit_id' => 'education_unit_id',
+                ], 'code');
+            }
+
+            $activeYearId = $this->mdmRepository->activeAcademicYear()?->id;
+            if ($activeYearId !== null) {
+                SubjectKkm::updateOrCreate(
+                    [
+                        'subject_id' => $subject->id,
+                        'academic_year_id' => (int) $activeYearId,
+                    ],
+                    [
+                        'education_unit_id' => $unitId,
+                        'kkm' => (float) $validated['default_kkm'],
+                        'notes' => 'Pembaruan KKM mata pelajaran',
+                    ]
+                );
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.subjects.index')
+                ->with('success', 'Mata pelajaran berhasil diperbarui di MDM.');
+        }
+
         $subject->update([
             'education_unit_id' => $unitId,
             'code' => $validated['code'],
@@ -267,6 +355,10 @@ class SubjectController extends Controller
     {
         $this->authorize('update', $subject);
 
+        if ($this->mdmRepository->isLiveMode()) {
+            return back()->with('error', 'Data mata pelajaran di MDM tidak memiliki flag nonaktif terpisah.');
+        }
+
         $subject->update([
             'is_active' => ! $subject->is_active,
         ]);
@@ -279,6 +371,25 @@ class SubjectController extends Controller
     public function destroy(Subject $subject): RedirectResponse
     {
         $this->authorize('delete', $subject);
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $hasAssignments = $this->mdmRepository->teacherAssignments()->where('subject_id', (int) $subject->id)->isNotEmpty();
+            $hasGrades = DB::table('grades')->where('subject_id', (int) $subject->id)->exists();
+            $hasKkms = SubjectKkm::query()->where('subject_id', (int) $subject->id)->exists();
+
+            if ($hasAssignments || $hasGrades || $hasKkms) {
+                return back()->with('error', 'Mata pelajaran tidak dapat dihapus karena sudah digunakan dalam penugasan guru, nilai, atau riwayat KKM.');
+            }
+
+            $res = $this->apiService->delete('/mata-pelajaran/' . $subject->id);
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal menghapus mata pelajaran di MDM.');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Mata pelajaran berhasil dihapus dari MDM.');
+        }
 
         if ($subject->isUsedInAcademics()) {
             return back()->with('error', 'Mata pelajaran tidak dapat dihapus karena sudah digunakan dalam penugasan guru atau riwayat KKM.');

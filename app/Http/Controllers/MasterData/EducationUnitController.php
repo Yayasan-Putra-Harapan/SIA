@@ -7,6 +7,7 @@ use App\Http\Requests\MasterData\StoreEducationUnitRequest;
 use App\Http\Requests\MasterData\UpdateEducationUnitRequest;
 use App\Models\Alumnus;
 use App\Models\EducationUnit;
+use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -17,7 +18,10 @@ use Inertia\Response;
 
 class EducationUnitController extends Controller
 {
-    public function __construct(private readonly MdmRepository $mdmRepository) {}
+    public function __construct(
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -104,7 +108,7 @@ class EducationUnitController extends Controller
                 'level' => $level,
                 'status' => $status,
             ],
-            'canCreate' => $isFoundationAdmin && ! $this->mdmRepository->isLiveMode(),
+            'canCreate' => $isFoundationAdmin,
             'isFoundationAdmin' => $isFoundationAdmin,
         ]);
     }
@@ -122,6 +126,35 @@ class EducationUnitController extends Controller
     public function store(StoreEducationUnitRequest $request): RedirectResponse
     {
         $validated = $request->validated();
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->post('/units', [
+                'kode_unit' => $validated['code'],
+                'nama_unit' => $validated['name'],
+                'jenjang' => $this->toMdmLevel((string) $validated['level']),
+                'alamat' => $validated['address'] ?? null,
+                'telepon' => $validated['phone'] ?? null,
+                'email' => null,
+                'kepala_sekolah' => null,
+                'is_aktif' => (bool) ($validated['is_active'] ?? true),
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'kode_unit' => 'code',
+                    'nama_unit' => 'name',
+                    'jenjang' => 'level',
+                    'alamat' => 'address',
+                    'telepon' => 'phone',
+                ], 'code');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.education-units.index')
+                ->with('success', 'Unit pendidikan berhasil ditambahkan ke MDM.');
+        }
 
         EducationUnit::create([
             'code' => $validated['code'],
@@ -155,7 +188,7 @@ class EducationUnitController extends Controller
 
         return Inertia::render('master-data/education-units/show', [
             'unit' => $educationUnit,
-            'canEdit' => ! $this->mdmRepository->isLiveMode() && (auth()->user()?->can('update', $educationUnit) ?? false),
+            'canEdit' => auth()->user()?->can('update', $educationUnit) ?? false,
         ]);
     }
 
@@ -173,6 +206,48 @@ class EducationUnitController extends Controller
     {
         $validated = $request->validated();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($request->user());
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $payload = $isFoundationAdmin
+                ? [
+                    'kode_unit' => $validated['code'],
+                    'nama_unit' => $validated['name'],
+                    'jenjang' => $this->toMdmLevel((string) $validated['level'], $educationUnit->getAttribute('mdm_raw_level')),
+                    'alamat' => $validated['address'] ?? null,
+                    'telepon' => $validated['phone'] ?? null,
+                    'email' => $educationUnit->getAttribute('mdm_email'),
+                    'kepala_sekolah' => $educationUnit->getAttribute('principal_name'),
+                    'is_aktif' => (bool) ($validated['is_active'] ?? $educationUnit->is_active),
+                ]
+                : [
+                    'kode_unit' => $educationUnit->code,
+                    'nama_unit' => $educationUnit->name,
+                    'jenjang' => $this->toMdmLevel((string) $educationUnit->level, $educationUnit->getAttribute('mdm_raw_level')),
+                    'alamat' => $validated['address'] ?? null,
+                    'telepon' => $validated['phone'] ?? null,
+                    'email' => $educationUnit->getAttribute('mdm_email'),
+                    'kepala_sekolah' => $educationUnit->getAttribute('principal_name'),
+                    'is_aktif' => (bool) $educationUnit->is_active,
+                ];
+
+            $res = $this->apiService->put('/units/' . $educationUnit->id, $payload);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'kode_unit' => 'code',
+                    'nama_unit' => 'name',
+                    'jenjang' => 'level',
+                    'alamat' => 'address',
+                    'telepon' => 'phone',
+                ], 'code');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.education-units.index')
+                ->with('success', 'Informasi unit pendidikan berhasil diperbarui di MDM.');
+        }
 
         if ($isFoundationAdmin) {
             $educationUnit->update([
@@ -200,12 +275,57 @@ class EducationUnitController extends Controller
     {
         $this->authorize('toggleActive', $educationUnit);
 
+        $nextActive = ! $educationUnit->is_active;
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $res = $this->apiService->put('/units/' . $educationUnit->id, [
+                'kode_unit' => $educationUnit->code,
+                'nama_unit' => $educationUnit->name,
+                'jenjang' => $this->toMdmLevel((string) $educationUnit->level, $educationUnit->getAttribute('mdm_raw_level')),
+                'alamat' => $educationUnit->address,
+                'telepon' => $educationUnit->phone,
+                'email' => $educationUnit->getAttribute('mdm_email'),
+                'kepala_sekolah' => $educationUnit->getAttribute('principal_name'),
+                'is_aktif' => $nextActive,
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal mengubah status unit pada MDM.');
+            }
+
+            $this->mdmRepository->clearCache();
+            $statusLabel = $nextActive ? 'diaktifkan' : 'dinonaktifkan';
+
+            return back()->with('success', "Unit pendidikan {$educationUnit->name} berhasil {$statusLabel}.");
+        }
+
         $educationUnit->update([
-            'is_active' => ! $educationUnit->is_active,
+            'is_active' => $nextActive,
         ]);
 
         $statusLabel = $educationUnit->is_active ? 'diaktifkan' : 'dinonaktifkan';
 
         return back()->with('success', "Unit pendidikan {$educationUnit->name} berhasil {$statusLabel}.");
+    }
+
+    private function toMdmLevel(string $localLevel, ?string $rawMdmLevel = null): string
+    {
+        if ($rawMdmLevel !== null && $rawMdmLevel !== '' && $localLevel === match (strtoupper($rawMdmLevel)) {
+            'PG', 'KB' => 'kb',
+            default => strtolower($rawMdmLevel),
+        }) {
+            return strtoupper($rawMdmLevel);
+        }
+
+        return match (strtolower($localLevel)) {
+            'kb', 'pg' => 'PG',
+            'tpa' => 'TPA',
+            'tk' => 'TK',
+            'sd' => 'SD',
+            'smp' => 'SMP',
+            'sma' => 'SMA',
+            'boarding' => 'BOARDING',
+            default => strtoupper($localLevel),
+        };
     }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Requests\MasterData;
 use App\Enums\UserRole;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -15,6 +16,31 @@ class StoreTeacherRequest extends FormRequest
     public function authorize(): bool
     {
         return $this->user()?->hasRole(UserRole::ADMIN_YAYASAN, UserRole::ADMIN_SEKOLAH) ?? false;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $nullIfEmpty = static function (mixed $value): ?string {
+            if ($value === null) {
+                return null;
+            }
+            $trimmed = trim((string) $value);
+
+            return $trimmed === '' ? null : $trimmed;
+        };
+
+        $this->merge([
+            'full_name' => trim((string) $this->input('full_name')),
+            'nip' => $nullIfEmpty($this->input('nip')),
+            'nuptk' => $nullIfEmpty($this->input('nuptk')),
+            'gender' => $nullIfEmpty($this->input('gender')),
+            'birth_place' => $nullIfEmpty($this->input('birth_place')),
+            'birth_date' => $nullIfEmpty($this->input('birth_date')),
+            'address' => $nullIfEmpty($this->input('address')),
+            'phone' => $nullIfEmpty($this->input('phone')),
+            'email' => ($email = $nullIfEmpty($this->input('email'))) !== null ? strtolower($email) : null,
+            'user_id' => $this->filled('user_id') ? $this->input('user_id') : null,
+        ]);
     }
 
     /**
@@ -51,7 +77,11 @@ class StoreTeacherRequest extends FormRequest
                 MasterDataScope::resolveTargetUnitId($this->user(), $requestedUnitId);
 
                 if ($this->filled('user_id')) {
-                    $linkedUser = User::query()->with('role')->find((int) $this->input('user_id'));
+                    $repo = app(MdmRepository::class);
+                    $linkedUserId = (int) $this->input('user_id');
+                    $linkedUser = $repo->isLiveMode()
+                        ? $repo->findUser($linkedUserId)
+                        : User::query()->with('role')->find($linkedUserId);
 
                     if ($linkedUser !== null && ! $linkedUser->hasRole(UserRole::GURU)) {
                         $validator->errors()->add('user_id', 'Akun pengguna yang ditautkan harus memiliki peran Guru.');

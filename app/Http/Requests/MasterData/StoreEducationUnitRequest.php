@@ -31,9 +31,12 @@ class StoreEducationUnitRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if ($this->has('code')) {
-            $this->merge(['code' => strtoupper(trim((string) $this->input('code')))]);
-        }
+        $this->merge([
+            'code' => $this->has('code') ? strtoupper(trim((string) $this->input('code'))) : $this->input('code'),
+            'name' => $this->has('name') ? trim((string) $this->input('name')) : $this->input('name'),
+            'address' => trim((string) $this->input('address')) !== '' ? trim((string) $this->input('address')) : null,
+            'phone' => trim((string) $this->input('phone')) !== '' ? trim((string) $this->input('phone')) : null,
+        ]);
     }
 
     /**

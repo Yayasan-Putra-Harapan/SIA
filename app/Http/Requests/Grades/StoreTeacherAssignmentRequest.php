@@ -7,6 +7,7 @@ use App\Models\Classroom;
 use App\Models\Subject;
 use App\Models\Teacher;
 use App\Models\TeacherAssignment;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -35,9 +36,14 @@ class StoreTeacherAssignmentRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                $teacher = Teacher::query()->find((int) $this->input('teacher_id'));
-                $classroom = Classroom::query()->find((int) $this->input('classroom_id'));
-                $subject = Subject::query()->find((int) $this->input('subject_id'));
+                $repo = app(MdmRepository::class);
+                $teacherId = (int) $this->input('teacher_id');
+                $classroomId = (int) $this->input('classroom_id');
+                $subjectId = (int) $this->input('subject_id');
+
+                $teacher = $repo->isLiveMode() ? $repo->findTeacher($teacherId) : Teacher::query()->find($teacherId);
+                $classroom = $repo->isLiveMode() ? $repo->findClassroom($classroomId) : Classroom::query()->find($classroomId);
+                $subject = $repo->isLiveMode() ? $repo->findSubject($subjectId) : Subject::query()->find($subjectId);
 
                 if ($teacher === null || $classroom === null || $subject === null) {
                     return;
@@ -52,11 +58,15 @@ class StoreTeacherAssignmentRequest extends FormRequest
                     $validator->errors()->add('classroom_id', 'Guru, kelas, dan mata pelajaran harus berada pada unit pendidikan yang sama.');
                 }
 
-                $exists = TeacherAssignment::query()
-                    ->where('teacher_id', $teacher->id)
-                    ->where('classroom_id', $classroom->id)
-                    ->where('subject_id', $subject->id)
-                    ->exists();
+                $exists = $repo->isLiveMode()
+                    ? $repo->teacherAssignments()->contains(fn (TeacherAssignment $a): bool => (int) $a->teacher_id === $teacher->id
+                        && (int) $a->classroom_id === $classroom->id
+                        && (int) $a->subject_id === $subject->id)
+                    : TeacherAssignment::query()
+                        ->where('teacher_id', $teacher->id)
+                        ->where('classroom_id', $classroom->id)
+                        ->where('subject_id', $subject->id)
+                        ->exists();
 
                 if ($exists) {
                     $validator->errors()->add('subject_id', 'Penugasan guru untuk kelas dan mata pelajaran ini sudah ada.');

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\MasterData;
 
 use App\Models\AcademicYear;
+use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -47,15 +48,20 @@ class UpdateAcademicYearRequest extends FormRequest
                 $unitId = $this->filled('education_unit_id') ? (int) $this->input('education_unit_id') : null;
                 $scopedUnitId = MasterDataScope::resolveNullableUnitIdForAcademicYear($this->user(), $unitId);
 
-                $exists = AcademicYear::query()
-                    ->where('id', '!=', $academicYear->id)
-                    ->where('name', $name)
-                    ->when(
-                        $scopedUnitId === null,
-                        fn ($query) => $query->whereNull('education_unit_id'),
-                        fn ($query) => $query->where('education_unit_id', $scopedUnitId)
-                    )
-                    ->exists();
+                $repo = app(MdmRepository::class);
+                $exists = $repo->isLiveMode()
+                    ? $repo->academicYears()->contains(fn (AcademicYear $y): bool => (int) $y->id !== (int) $academicYear->id
+                        && trim((string) $y->name) === trim($name)
+                        && (($scopedUnitId === null && $y->education_unit_id === null) || (int) $y->education_unit_id === (int) $scopedUnitId))
+                    : AcademicYear::query()
+                        ->where('id', '!=', $academicYear->id)
+                        ->where('name', $name)
+                        ->when(
+                            $scopedUnitId === null,
+                            fn ($query) => $query->whereNull('education_unit_id'),
+                            fn ($query) => $query->where('education_unit_id', $scopedUnitId)
+                        )
+                        ->exists();
 
                 if ($exists) {
                     $validator->errors()->add('name', 'Tahun ajaran tersebut sudah ada pada cakupan unit yang dipilih.');

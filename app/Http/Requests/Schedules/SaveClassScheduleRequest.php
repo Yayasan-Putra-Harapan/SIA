@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\ClassSchedule;
 use App\Models\Classroom;
 use App\Models\Subject;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -61,12 +62,20 @@ class SaveClassScheduleRequest extends FormRequest
                     $validator->errors()->add('education_unit_id', 'Admin Sekolah hanya dapat mengelola jadwal di unitnya sendiri.');
                 }
 
-                $classroom = Classroom::query()->find((int) $this->input('classroom_id'));
+                $repo = app(MdmRepository::class);
+                $classroomId = (int) $this->input('classroom_id');
+                $subjectId = (int) $this->input('subject_id');
+
+                $classroom = $repo->isLiveMode()
+                    ? $repo->findClassroom($classroomId)
+                    : Classroom::query()->find($classroomId);
                 if ($classroom === null || (int) $classroom->education_unit_id !== $unitId) {
                     $validator->errors()->add('classroom_id', 'Kelas tidak sesuai dengan unit pendidikan yang dipilih.');
                 }
 
-                $subject = Subject::query()->find((int) $this->input('subject_id'));
+                $subject = $repo->isLiveMode()
+                    ? $repo->findSubject($subjectId)
+                    : Subject::query()->find($subjectId);
                 if ($subject === null || (int) $subject->education_unit_id !== $unitId) {
                     $validator->errors()->add('subject_id', 'Mata pelajaran tidak sesuai dengan unit pendidikan yang dipilih.');
                 }

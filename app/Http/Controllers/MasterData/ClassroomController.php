@@ -8,17 +8,23 @@ use App\Http\Requests\MasterData\UpdateClassroomRequest;
 use App\Models\AcademicYear;
 use App\Models\Classroom;
 use App\Models\Teacher;
+use App\Services\MasterData\MasterDataApiService;
 use App\Services\MasterData\MdmRepository;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ClassroomController extends Controller
 {
-    public function __construct(private readonly MdmRepository $mdmRepository) {}
+    public function __construct(
+        private readonly MdmRepository $mdmRepository,
+        private readonly MasterDataApiService $apiService
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -130,6 +136,43 @@ class ClassroomController extends Controller
             $request->user(),
             isset($validated['education_unit_id']) ? (int) $validated['education_unit_id'] : null
         );
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $academicYear = $this->mdmRepository->findAcademicYear((int) $validated['academic_year_id']) ?? abort(404);
+            $unit = $this->mdmRepository->findUnit($unitId);
+            $mdmTahunAjaranId = $this->resolveMdmTahunAjaranId($academicYear);
+            $unitCode = $unit?->code ?? 'UNIT';
+            $yearPrefix = substr((string) $academicYear->name, 0, 4);
+            $slug = Str::upper(Str::slug((string) $validated['name'], ''));
+            $kodeKelas = Str::limit("KLS-{$unitCode}-{$slug}-{$yearPrefix}", 30, '');
+
+            $res = $this->apiService->post('/kelas', [
+                'kode_kelas' => $kodeKelas,
+                'nama_kelas' => trim((string) $validated['name']),
+                'tingkat' => $this->parseTingkat($validated['grade_level'] ?? null, trim((string) $validated['name'])),
+                'unit_id' => $unitId,
+                'tahun_ajaran_id' => $mdmTahunAjaranId,
+                'wali_kelas_id' => ! empty($validated['homeroom_teacher_id']) ? (int) $validated['homeroom_teacher_id'] : null,
+                'kapasitas' => 30,
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'nama_kelas' => 'name',
+                    'tingkat' => 'grade_level',
+                    'unit_id' => 'education_unit_id',
+                    'tahun_ajaran_id' => 'academic_year_id',
+                    'wali_kelas_id' => 'homeroom_teacher_id',
+                ], 'name');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.classrooms.index')
+                ->with('success', 'Data kelas berhasil ditambahkan ke MDM.');
+        }
+
         $academicYear = AcademicYear::query()->findOrFail((int) $validated['academic_year_id']);
 
         Classroom::create([
@@ -188,6 +231,43 @@ class ClassroomController extends Controller
             $request->user(),
             isset($validated['education_unit_id']) ? (int) $validated['education_unit_id'] : $classroom->education_unit_id
         );
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $academicYear = $this->mdmRepository->findAcademicYear((int) $validated['academic_year_id']) ?? abort(404);
+            $mdmTahunAjaranId = ((int) $academicYear->id === (int) $classroom->academic_year_id && $classroom->getAttribute('mdm_tahun_ajaran_id'))
+                ? (int) $classroom->getAttribute('mdm_tahun_ajaran_id')
+                : $this->resolveMdmTahunAjaranId($academicYear);
+
+            $kodeKelas = $classroom->getAttribute('mdm_kode_kelas')
+                ?: Str::limit('KLS-' . $unitId . '-' . Str::upper(Str::slug((string) $validated['name'], '')) . '-' . $classroom->id, 30, '');
+
+            $res = $this->apiService->put('/kelas/' . $classroom->id, [
+                'kode_kelas' => $kodeKelas,
+                'nama_kelas' => trim((string) $validated['name']),
+                'tingkat' => $this->parseTingkat($validated['grade_level'] ?? null, trim((string) $validated['name']), (int) ($classroom->getAttribute('mdm_tingkat') ?? 1)),
+                'unit_id' => $unitId,
+                'tahun_ajaran_id' => $mdmTahunAjaranId,
+                'wali_kelas_id' => ! empty($validated['homeroom_teacher_id']) ? (int) $validated['homeroom_teacher_id'] : null,
+                'kapasitas' => (int) ($classroom->getAttribute('mdm_kapasitas') ?? 30),
+            ]);
+
+            if (! ($res['ok'] ?? false)) {
+                $this->apiService->throwValidationException($res, [
+                    'nama_kelas' => 'name',
+                    'tingkat' => 'grade_level',
+                    'unit_id' => 'education_unit_id',
+                    'tahun_ajaran_id' => 'academic_year_id',
+                    'wali_kelas_id' => 'homeroom_teacher_id',
+                ], 'name');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return redirect()
+                ->route('master-data.classrooms.index')
+                ->with('success', 'Data kelas berhasil diperbarui di MDM.');
+        }
+
         $academicYear = AcademicYear::query()->findOrFail((int) $validated['academic_year_id']);
 
         $classroom->update([
@@ -209,6 +289,10 @@ class ClassroomController extends Controller
     {
         $this->authorize('update', $classroom);
 
+        if ($this->mdmRepository->isLiveMode()) {
+            return back()->with('error', 'Status aktif kelas di MDM mengikuti status Tahun Ajaran/Semester terkait.');
+        }
+
         $classroom->update([
             'is_active' => ! $classroom->is_active,
         ]);
@@ -221,6 +305,26 @@ class ClassroomController extends Controller
     public function destroy(Classroom $classroom): RedirectResponse
     {
         $this->authorize('delete', $classroom);
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $hasStudents = $this->mdmRepository->students()->where('classroom_id', (int) $classroom->id)->isNotEmpty();
+            $hasAssignments = $this->mdmRepository->teacherAssignments()->where('classroom_id', (int) $classroom->id)->isNotEmpty();
+            $hasLocalAcademics = DB::table('grades')->where('classroom_id', (int) $classroom->id)->exists()
+                || DB::table('attendances')->where('classroom_id', (int) $classroom->id)->exists();
+
+            if ($hasStudents || $hasAssignments || $hasLocalAcademics) {
+                return back()->with('error', 'Kelas tidak dapat dihapus karena masih memiliki siswa, penugasan guru, atau riwayat nilai/absensi.');
+            }
+
+            $res = $this->apiService->delete('/kelas/' . $classroom->id);
+            if (! ($res['ok'] ?? false)) {
+                return back()->with('error', $res['server_message'] ?? $res['message'] ?? 'Gagal menghapus kelas di MDM.');
+            }
+
+            $this->mdmRepository->clearCache();
+
+            return back()->with('success', 'Data kelas berhasil dihapus dari MDM.');
+        }
 
         if ($classroom->hasDependencies()) {
             return back()->with('error', 'Kelas tidak dapat dihapus karena masih memiliki siswa atau penugasan guru.');
@@ -238,23 +342,66 @@ class ClassroomController extends Controller
     {
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $isLive = $this->mdmRepository->isLiveMode();
 
-        $teachersQuery = Teacher::query()
-            ->where('is_active', true)
-            ->orderBy('full_name')
-            ->select(['id', 'education_unit_id', 'full_name', 'nip']);
+        if ($isLive) {
+            $teachers = $this->mdmRepository->teachers()
+                ->where('is_active', true)
+                ->when(! $isFoundationAdmin, fn ($c) => $c->where('education_unit_id', (int) ($user->education_unit_id ?? 0)))
+                ->sortBy('full_name')
+                ->map(fn (Teacher $t): array => [
+                    'id' => $t->id,
+                    'education_unit_id' => $t->education_unit_id,
+                    'full_name' => $t->full_name,
+                    'nip' => $t->nip,
+                ])
+                ->values();
+        } else {
+            $teachersQuery = Teacher::query()
+                ->where('is_active', true)
+                ->orderBy('full_name')
+                ->select(['id', 'education_unit_id', 'full_name', 'nip']);
 
-        if (! $isFoundationAdmin) {
-            $teachersQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            if (! $isFoundationAdmin) {
+                $teachersQuery->where('education_unit_id', $user->education_unit_id ?? 0);
+            }
+
+            $teachers = $teachersQuery->get();
         }
 
         return [
             'classroom' => null,
             'units' => MasterDataScope::accessibleUnits($user),
             'academicYears' => MasterDataScope::accessibleAcademicYears($user),
-            'teachers' => $teachersQuery->get(),
+            'teachers' => $teachers,
             'isFoundationAdmin' => $isFoundationAdmin,
             'defaultUnitId' => $isFoundationAdmin ? null : $user->education_unit_id,
         ];
+    }
+
+    private function resolveMdmTahunAjaranId(AcademicYear $academicYear): int
+    {
+        $activeSemester = $academicYear->semesters->firstWhere('is_active', true)
+            ?? $academicYear->semesters->firstWhere('type', 'ganjil')
+            ?? $academicYear->semesters->first();
+
+        return (int) ($activeSemester?->id ?? $this->mdmRepository->semesters()->first()?->id ?? 1);
+    }
+
+    private function parseTingkat(?string $gradeLevel, string $fallbackName, int $default = 1): int
+    {
+        $candidate = strtoupper(trim((string) ($gradeLevel ?: $fallbackName)));
+        if (preg_match('/\b(\d{1,2})\b/', $candidate, $m) === 1) {
+            return max(1, (int) $m[1]);
+        }
+
+        $romans = ['XII' => 12, 'XI' => 11, 'X' => 10, 'IX' => 9, 'VIII' => 8, 'VII' => 7, 'VI' => 6, 'V' => 5, 'IV' => 4, 'III' => 3, 'II' => 2, 'I' => 1];
+        foreach ($romans as $roman => $num) {
+            if (preg_match('/\b' . $roman . '\b/', $candidate) === 1) {
+                return $num;
+            }
+        }
+
+        return max(1, $default);
     }
 }

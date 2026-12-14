@@ -149,6 +149,42 @@ class ScheduleService
         $startNorm = strlen($startTime) === 5 ? $startTime . ':00' : $startTime;
         $endNorm = strlen($endTime) === 5 ? $endTime . ':00' : $endTime;
 
+        if ($this->mdmRepository->isLiveMode()) {
+            $schedules = $this->mdmRepository->schedules()
+                ->filter(fn (ClassSchedule $s): bool => (bool) $s->is_active
+                    && (int) $s->academic_year_id === $academicYearId
+                    && (int) $s->day_of_week === $dayOfWeek
+                    && ($ignoreId === null || (int) $s->id !== $ignoreId)
+                    && (string) $s->start_time < $endNorm
+                    && (string) $s->end_time > $startNorm);
+
+            $classroomConflict = $schedules->firstWhere('classroom_id', $classroomId);
+            if ($classroomConflict !== null) {
+                return sprintf(
+                    'Jadwal kelas bentrok pada hari %s (%s–%s) dengan mapel %s.',
+                    $classroomConflict->dayLabel(),
+                    substr((string) $classroomConflict->start_time, 0, 5),
+                    substr((string) $classroomConflict->end_time, 0, 5),
+                    $classroomConflict->subject?->name ?? '-'
+                );
+            }
+
+            if ($teacherId !== null) {
+                $teacherConflict = $schedules->firstWhere('teacher_id', $teacherId);
+                if ($teacherConflict !== null) {
+                    return sprintf(
+                        'Guru sudah terjadwal mengajar di %s pada hari %s (%s–%s).',
+                        $teacherConflict->classroom?->name ?? '-',
+                        $teacherConflict->dayLabel(),
+                        substr((string) $teacherConflict->start_time, 0, 5),
+                        substr((string) $teacherConflict->end_time, 0, 5)
+                    );
+                }
+            }
+
+            return null;
+        }
+
         $classroomConflict = ClassSchedule::query()
             ->with('subject:id,name')
             ->where('academic_year_id', $academicYearId)
