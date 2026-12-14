@@ -1,0 +1,179 @@
+@import 'tailwindcss';
+
+@plugin 'tailwindcss-animate';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+    --font-sans:
+        'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --radius-lg: var(--radius);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 4px);
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+
+    --color-sidebar: var(--sidebar-background);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/*
+  The default border color has changed to `currentColor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentColor);
+    }
+}
+
+:root {
+    --background: hsl(204, 100%, 99%);
+    --foreground: hsl(215, 38%, 16%);
+    --card: hsl(0, 0%, 100%);
+    --card-foreground: hsl(215, 38%, 16%);
+    --popover: hsl(0, 0%, 100%);
+    --popover-foreground: hsl(215, 38%, 16%);
+    --primary: hsl(200, 96%, 39%);
+    --primary-foreground: hsl(0, 0%, 100%);
+    --secondary: hsl(204, 65%, 95%);
+    --secondary-foreground: hsl(213, 52%, 24%);
+    --muted: hsl(206, 40%, 96%);
+    --muted-foreground: hsl(215, 18%, 45%);
+    --accent: hsl(201, 90%, 93%);
+    --accent-foreground: hsl(213, 52%, 22%);
+    --destructive: hsl(0, 84.2%, 60.2%);
+    --destructive-foreground: hsl(0, 0%, 98%);
+    --border: hsl(205, 35%, 89%);
+    --input: hsl(205, 32%, 86%);
+    --ring: hsl(200, 96%, 42%);
+    --chart-1: hsl(200, 96%, 42%);
+    --chart-2: hsl(213, 62%, 32%);
+    --chart-3: hsl(194, 82%, 52%);
+    --chart-4: hsl(215, 25%, 55%);
+    --chart-5: hsl(199, 65%, 72%);
+    --radius: 0.75rem;
+    --sidebar-background: hsl(204, 70%, 97%);
+    --sidebar-foreground: hsl(215, 38%, 22%);
+    --sidebar-primary: hsl(200, 96%, 39%);
+    --sidebar-primary-foreground: hsl(0, 0%, 100%);
+    --sidebar-accent: hsl(201, 88%, 92%);
+    --sidebar-accent-foreground: hsl(213, 56%, 24%);
+    --sidebar-border: hsl(204, 42%, 88%);
+    --sidebar-ring: hsl(200, 96%, 42%);
+}
+
+.dark {
+    --background: hsl(216, 36%, 9%);
+    --foreground: hsl(204, 40%, 96%);
+    --card: hsl(216, 34%, 12%);
+    --card-foreground: hsl(204, 40%, 96%);
+    --popover: hsl(216, 34%, 12%);
+    --popover-foreground: hsl(204, 40%, 96%);
+    --primary: hsl(199, 92%, 54%);
+    --primary-foreground: hsl(216, 40%, 10%);
+    --secondary: hsl(215, 30%, 18%);
+    --secondary-foreground: hsl(204, 40%, 96%);
+    --muted: hsl(215, 28%, 16%);
+    --muted-foreground: hsl(210, 20%, 68%);
+    --accent: hsl(214, 34%, 20%);
+    --accent-foreground: hsl(204, 40%, 96%);
+    --destructive: hsl(0, 72%, 52%);
+    --destructive-foreground: hsl(0, 0%, 98%);
+    --border: hsl(215, 26%, 22%);
+    --input: hsl(215, 26%, 22%);
+    --ring: hsl(199, 92%, 54%);
+    --chart-1: hsl(199, 92%, 54%);
+    --chart-2: hsl(210, 70%, 62%);
+    --chart-3: hsl(192, 75%, 48%);
+    --chart-4: hsl(215, 35%, 65%);
+    --chart-5: hsl(202, 85%, 72%);
+    --sidebar-background: hsl(216, 36%, 11%);
+    --sidebar-foreground: hsl(204, 32%, 88%);
+    --sidebar-primary: hsl(199, 92%, 54%);
+    --sidebar-primary-foreground: hsl(216, 40%, 10%);
+    --sidebar-accent: hsl(215, 30%, 18%);
+    --sidebar-accent-foreground: hsl(204, 40%, 96%);
+    --sidebar-border: hsl(215, 26%, 20%);
+    --sidebar-ring: hsl(199, 92%, 54%);
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+
+    html {
+        scroll-behavior: smooth;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+        @apply bg-background text-foreground selection:bg-[#08A9E8]/20 selection:text-[#0A3A5C];
+    }
+}
+
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 10mm 12mm;
+    }
+
+    html,
+    body {
+        background: #ffffff !important;
+        color: #0f2d4a !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+}

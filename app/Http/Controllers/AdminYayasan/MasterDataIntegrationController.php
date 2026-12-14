@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Http\Controllers\AdminYayasan;
+
+use App\Http\Controllers\Controller;
+use App\Models\Classroom;
+use App\Models\EducationUnit;
+use App\Models\Extracurricular;
+use App\Models\MasterDataSyncLog;
+use App\Models\Semester;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\Teacher;
+use App\Models\User;
+use App\Services\MasterData\MasterDataApiService;
+use App\Services\MasterData\MasterDataSyncService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class MasterDataIntegrationController extends Controller
+{
+    public function __construct(
+        private readonly MasterDataApiService $apiService,
+        private readonly MasterDataSyncService $syncService,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        $audit = $this->apiService->getAuditSummary();
+        $lastSync = Schema::hasTable('master_data_sync_logs')
+            ? MasterDataSyncLog::query()
+                ->where('endpoint', '/sync-all')
+                ->orderByDesc('checked_at')
+                ->orderByDesc('id')
+                ->first()
+            : null;
+
+        $isConnected = (bool) ($audit['last_status']['ok'] ?? false);
+
+        return Inertia::render('admin-yayasan/master-data-integration', [
+            'configStatus' => $this->apiService->configurationStatus(),
+            'lastStatus' => $audit['last_status'],
+            'lastSync' => $lastSync ? [
+                'ok' => $lastSync->ok,
+                'message' => $lastSync->message,
+                'synced_count' => $lastSync->synced_count,
+                'failed_count' => $lastSync->failed_count,
+                'breakdown' => $lastSync->details['breakdown'] ?? [],
+                'checked_at' => $lastSync->checked_at?->toIso8601String(),
+            ] : null,
+            'syncStats' => [
+                'units' => ['total' => EducationUnit::query()->count(), 'synced' => EducationUnit::query()->whereNotNull('master_data_id')->count()],
+                'semesters' => ['total' => Semester::query()->count(), 'synced' => Semester::query()->whereNotNull('master_data_id')->count()],
+                'teachers' => ['total' => Teacher::query()->count(), 'synced' => Teacher::query()->whereNotNull('master_data_id')->count()],
+                'classrooms' => ['total' => Classroom::query()->count(), 'synced' => Classroom::query()->whereNotNull('master_data_id')->count()],
+                'subjects' => ['total' => Subject::query()->count(), 'synced' => Subject::query()->whereNotNull('master_data_id')->count()],
+                'students' => ['total' => Student::query()->count(), 'synced' => Student::query()->whereNotNull('master_data_id')->count()],
+                'extracurriculars' => ['total' => Extracurricular::query()->count(), 'synced' => Extracurricular::query()->whereNotNull('master_data_id')->count()],
+                'users' => ['total' => User::query()->count(), 'synced' => User::query()->whereNotNull('master_data_id')->count()],
+            ],
+            'logs' => $audit['logs'],
+            'fetchedUnitsResult' => $request->session()->get('fetched_units_result'),
+            'dataQualityResult' => $request->session()->get('data_quality_result'),
+            'verifiedEndpoints' => [
+                ['endpoint' => '/units', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Daftar unit pendidikan yayasan (PG/KB, TK, SD, SMP, SMA, Boarding, TPA).', 'verified' => $isConnected || $lastSync !== null, 'last_http_status' => $audit['last_status']['http_status'] ?? ($lastSync?->http_status)],
+                ['endpoint' => '/tahun-ajaran', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Tahun ajaran & semester aktif yayasan.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/users', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Akun pengguna MDM yang dipetakan ke 5 role aplikasi.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/guru & /karyawan', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Data pendidik, guru, dan wali kelas per unit.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/kelas & /kelas/{id}/siswa', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Rombongan belajar dan penempatan siswa aktif.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/mata-pelajaran & /guru-mapel', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Daftar mata pelajaran unit dan penugasan guru.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/siswa', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Data induk peserta didik beserta orang tua/wali.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/ekstrakurikuler', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Daftar kegiatan ekstrakurikuler tiap unit.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/auth/login & /auth/logout', 'method' => 'POST', 'access' => 'User Credentials', 'description' => 'Autentikasi terintegrasi akun MDM (SSO).', 'verified' => (bool) config('masterdata.sso_login_enabled', true), 'last_http_status' => 200],
+                ['endpoint' => '/data-quality', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Ringkasan audit kualitas Master Data pusat.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+            ],
+        ]);
+    }
+
+    public function testConnection(Request $request): RedirectResponse
+    {
+        $result = $this->apiService->testConnection();
+
+        if ($result['ok']) {
+            return back()->with(
+                'success',
+                sprintf(
+                    'Koneksi API berhasil (HTTP %d). Ditemukan %d data pada /units.',
+                    $result['http_status'],
+                    $result['item_count']
+                )
+            );
+        }
+
+        return back()->with('error', $result['message']);
+    }
+
+    public function fetchUnits(Request $request): RedirectResponse
+    {
+        $page = $request->integer('page');
+        $query = $page > 0 ? ['page' => $page] : [];
+
+        $result = $this->apiService->fetchUnits($query);
+
+        return back()
+            ->with('fetched_units_result', $result)
+            ->with(
+                $result['ok'] ? 'success' : 'error',
+                $result['ok']
+                    ? sprintf('Berhasil mengambil %d data unit (HTTP %d).', $result['item_count'], $result['http_status'])
+                    : $result['message']
+            );
+    }
+
+    public function syncAll(Request $request): RedirectResponse
+    {
+        $purgeSamples = $request->boolean('purge_samples', true);
+        $includeMembers = $request->boolean('include_members', true);
+
+        $result = $this->syncService->syncAll(
+            purgeSamples: $purgeSamples,
+            includeClassroomMembers: $includeMembers,
+            initiatedBy: $request->user()?->id
+        );
+
+        return back()->with(
+            $result['ok'] ? 'success' : 'error',
+            $result['message']
+        );
+    }
+
+    public function dataQuality(Request $request): RedirectResponse
+    {
+        $quality = $this->apiService->fetchDataQuality();
+
+        return back()
+            ->with('data_quality_result', $quality)
+            ->with(
+                $quality['ok'] ? 'success' : 'error',
+                $quality['message']
+            );
+    }
+}

@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Http\Requests\MasterData;
+
+use App\Enums\UserRole;
+use App\Models\Subject;
+use App\Support\MasterDataScope;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
+
+class StoreSubjectRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return $this->user()?->hasRole(UserRole::ADMIN_YAYASAN, UserRole::ADMIN_SEKOLAH) ?? false;
+    }
+
+    /**
+     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'education_unit_id' => ['nullable', 'integer', 'exists:education_units,id'],
+            'code' => ['required', 'string', 'max:30'],
+            'name' => ['required', 'string', 'max:120'],
+            'default_kkm' => ['required', 'numeric', 'min:0', 'max:100'],
+            'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
+            'is_active' => ['boolean'],
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('code')) {
+            $this->merge(['code' => strtoupper(trim((string) $this->input('code')))]);
+        }
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                $requestedUnitId = $this->filled('education_unit_id') ? (int) $this->input('education_unit_id') : null;
+                $unitId = MasterDataScope::resolveTargetUnitId($this->user(), $requestedUnitId);
+                $code = strtoupper(trim((string) $this->input('code')));
+
+                $exists = Subject::query()
+                    ->where('education_unit_id', $unitId)
+                    ->where('code', $code)
+                    ->whereNull('deleted_at')
+                    ->exists();
+
+                if ($exists) {
+                    $validator->errors()->add('code', 'Kode mata pelajaran sudah ada pada unit pendidikan ini.');
+                }
+            },
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'code.required' => 'Kode mata pelajaran wajib diisi.',
+            'name.required' => 'Nama mata pelajaran wajib diisi.',
+            'default_kkm.required' => 'Nilai KKM wajib diisi.',
+            'default_kkm.numeric' => 'Nilai KKM harus berupa angka.',
+            'default_kkm.min' => 'Nilai KKM minimal 0.',
+            'default_kkm.max' => 'Nilai KKM maksimal 100.',
+        ];
+    }
+}
