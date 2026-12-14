@@ -111,6 +111,7 @@ const statLabels: Array<{ key: string; label: string }> = [
     { key: 'teachers', label: 'Guru & Wali Kelas' },
     { key: 'classrooms', label: 'Kelas' },
     { key: 'subjects', label: 'Mata Pelajaran' },
+    { key: 'schedules', label: 'Jadwal Pelajaran' },
     { key: 'students', label: 'Siswa' },
     { key: 'extracurriculars', label: 'Ekstrakurikuler' },
     { key: 'users', label: 'Akun Pengguna' },

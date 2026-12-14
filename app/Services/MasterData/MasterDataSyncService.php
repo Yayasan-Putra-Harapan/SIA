@@ -5,6 +5,7 @@ namespace App\Services\MasterData;
 use App\Enums\UserRole;
 use App\Models\AcademicYear;
 use App\Models\Attendance;
+use App\Models\ClassSchedule;
 use App\Models\Classroom;
 use App\Models\EducationUnit;
 use App\Models\Extracurricular;
@@ -65,7 +66,9 @@ class MasterDataSyncService
             'mata_pelajaran' => '/mata-pelajaran',
             'kelas' => '/kelas',
             'guru_mapel' => '/guru-mapel',
+            'jadwal_pelajaran' => '/jadwal-pelajaran',
             'siswa' => '/siswa',
+            'orang_tua' => '/orang-tua',
             'ekstrakurikuler' => '/ekstrakurikuler',
             'users' => '/users',
         ];
@@ -147,7 +150,20 @@ class MasterDataSyncService
                 $assignmentResult = $this->syncTeacherAssignments($fetched['guru_mapel'], $teacherMap, $classroomMap, $subjectMap);
                 $breakdown['teacher_assignments'] = $assignmentResult;
 
-                $studentResult = $this->syncStudents($fetched['siswa'], $unitMap, $classroomMap, $classroomMembersByClass);
+                $scheduleCount = $this->syncSchedules(
+                    $fetched['jadwal_pelajaran'],
+                    $unitMap,
+                    $semesterMap,
+                    $classroomMap,
+                    $subjectMap,
+                    $teacherMap
+                );
+                $breakdown['schedules'] = $scheduleCount;
+
+                $orangTuaMap = $this->indexOrangTua($fetched['orang_tua']);
+                $breakdown['orang_tua'] = count($orangTuaMap);
+
+                $studentResult = $this->syncStudents($fetched['siswa'], $unitMap, $classroomMap, $classroomMembersByClass, $orangTuaMap);
                 $breakdown['students'] = $studentResult['synced'];
                 $totalFailed += $studentResult['failed'];
 
@@ -165,6 +181,7 @@ class MasterDataSyncService
                     + $breakdown['subjects']
                     + $breakdown['classrooms']
                     + $breakdown['teacher_assignments']
+                    + $breakdown['schedules']
                     + $breakdown['students']
                     + $breakdown['extracurriculars']
                     + $breakdown['users'];
@@ -193,12 +210,13 @@ class MasterDataSyncService
             'http_status' => 200,
             'error_type' => null,
             'message' => sprintf(
-                'Sinkronisasi selesai: %d unit, %d semester, %d guru, %d kelas, %d mapel, %d siswa, %d ekskul, %d akun pengguna.',
+                'Sinkronisasi selesai: %d unit, %d semester, %d guru, %d kelas, %d mapel, %d jadwal, %d siswa, %d ekskul, %d akun pengguna.',
                 $breakdown['units'] ?? 0,
                 $breakdown['semesters'] ?? 0,
                 $breakdown['teachers'] ?? 0,
                 $breakdown['classrooms'] ?? 0,
                 $breakdown['subjects'] ?? 0,
+                $breakdown['schedules'] ?? 0,
                 $breakdown['students'] ?? 0,
                 $breakdown['extracurriculars'] ?? 0,
                 $breakdown['users'] ?? 0
@@ -209,7 +227,7 @@ class MasterDataSyncService
             'checked_at' => $checkedAt,
             'breakdown' => $breakdown,
             'fields' => array_keys($breakdown),
-            'raw_top_keys' => ['units', 'tahun-ajaran', 'guru', 'mata-pelajaran', 'kelas', 'siswa', 'ekstrakurikuler', 'users'],
+            'raw_top_keys' => ['units', 'tahun-ajaran', 'guru', 'mata-pelajaran', 'kelas', 'guru-mapel', 'jadwal-pelajaran', 'siswa', 'orang-tua', 'ekstrakurikuler', 'users'],
         ];
 
         $this->apiService->recordAudit($result, 'Sinkronisasi Master Data MDM', $initiatedBy);
@@ -369,6 +387,8 @@ class MasterDataSyncService
             'subjects' => 0,
             'academic_years' => 0,
             'extracurriculars' => 0,
+            'schedules' => 0,
+            'teacher_assignments' => 0,
         ];
 
         $sampleStudentIds = Student::withTrashed()
@@ -537,6 +557,12 @@ class MasterDataSyncService
             $sampleUser->delete();
             $summary['users']++;
         }
+
+        // Bersihkan jadwal dan penugasan guru non-MDM agar seluruhnya berasal dari MDM
+        if (Schema::hasTable('class_schedules') && Schema::hasColumn('class_schedules', 'master_data_id')) {
+            $summary['schedules'] = ClassSchedule::query()->whereNull('master_data_id')->delete();
+        }
+        $summary['teacher_assignments'] = TeacherAssignment::query()->whereNull('master_data_id')->delete();
 
         return $summary;
     }
@@ -1022,15 +1048,140 @@ class MasterDataSyncService
     /**
      * @param  list<array<string, mixed>>  $items
      * @param  array<int, EducationUnit>  $unitMap
+     * @param  array<int, Semester>  $semesterMap
+     * @param  array<int, Classroom>  $classroomMap
+     * @param  array<int, Subject>  $subjectMap
+     * @param  array<int, Teacher>  $teacherMap
+     */
+    private function syncSchedules(
+        array $items,
+        array $unitMap,
+        array $semesterMap,
+        array $classroomMap,
+        array $subjectMap,
+        array $teacherMap
+    ): int {
+        if (! Schema::hasTable('class_schedules')) {
+            return 0;
+        }
+
+        $dayMap = [
+            'senin' => 1,
+            'selasa' => 2,
+            'rabu' => 3,
+            'kamis' => 4,
+            'jumat' => 5,
+            'sabtu' => 6,
+        ];
+
+        $syncedIds = [];
+
+        foreach ($items as $item) {
+            $mdmId = (int) ($item['id'] ?? 0);
+            if ($mdmId <= 0) {
+                continue;
+            }
+
+            $classroom = $classroomMap[(int) ($item['kelas_id'] ?? 0)]
+                ?? Classroom::query()->where('master_data_id', (int) ($item['kelas_id'] ?? 0))->first();
+            $subject = $subjectMap[(int) ($item['mata_pelajaran_id'] ?? 0)]
+                ?? Subject::query()->where('master_data_id', (int) ($item['mata_pelajaran_id'] ?? 0))->first();
+
+            if (! $classroom || ! $subject) {
+                continue;
+            }
+
+            $mdmGuruId = (int) ($item['guru_id'] ?? 0);
+            $teacher = $mdmGuruId > 0
+                ? ($teacherMap[$mdmGuruId] ?? Teacher::query()->where('master_data_id', $mdmGuruId)->first())
+                : null;
+
+            $mdmTaId = (int) ($item['tahun_ajaran_id'] ?? 0);
+            $semester = $mdmTaId > 0
+                ? ($semesterMap[$mdmTaId] ?? Semester::query()->where('master_data_id', $mdmTaId)->first())
+                : null;
+
+            $academicYearId = $semester?->academic_year_id ?? $classroom->academic_year_id;
+            if (! $academicYearId) {
+                continue;
+            }
+
+            $hariStr = strtolower(trim((string) ($item['hari'] ?? 'senin')));
+            $dayOfWeek = $dayMap[$hariStr] ?? 1;
+
+            $startRaw = trim((string) ($item['jam_mulai'] ?? '07:00'));
+            $endRaw = trim((string) ($item['jam_selesai'] ?? '08:00'));
+            $startTime = strlen($startRaw) === 5 ? $startRaw . ':00' : Str::limit($startRaw, 8, '');
+            $endTime = strlen($endRaw) === 5 ? $endRaw . ':00' : Str::limit($endRaw, 8, '');
+
+            $roomName = is_array($item['ruang'] ?? null)
+                ? $this->cleanString($item['ruang']['nama_ruang'] ?? null)
+                : $this->cleanString($item['ruang'] ?? null);
+
+            ClassSchedule::query()->updateOrCreate(
+                ['master_data_id' => $mdmId],
+                [
+                    'education_unit_id' => $classroom->education_unit_id,
+                    'academic_year_id' => $academicYearId,
+                    'semester_id' => $semester?->id,
+                    'classroom_id' => $classroom->id,
+                    'subject_id' => $subject->id,
+                    'teacher_id' => $teacher?->id,
+                    'day_of_week' => $dayOfWeek,
+                    'start_time' => $startTime,
+                    'end_time' => $endTime,
+                    'room' => $roomName ? Str::limit($roomName, 80, '') : null,
+                    'notes' => $this->cleanString($item['keterangan'] ?? null)
+                        ? Str::limit((string) $item['keterangan'], 255, '')
+                        : null,
+                    'is_active' => (bool) ($item['is_aktif'] ?? true),
+                ]
+            );
+
+            $syncedIds[] = $mdmId;
+        }
+
+        if ($syncedIds !== []) {
+            ClassSchedule::query()
+                ->whereNotNull('master_data_id')
+                ->whereNotIn('master_data_id', $syncedIds)
+                ->delete();
+        }
+
+        return count($syncedIds);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    private function indexOrangTua(array $items): array
+    {
+        $map = [];
+        foreach ($items as $item) {
+            $id = (int) ($item['id'] ?? 0);
+            if ($id > 0) {
+                $map[$id] = $item;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @param  array<int, EducationUnit>  $unitMap
      * @param  array<int, Classroom>  $classroomMap
      * @param  array<int, list<array<string, mixed>>>  $classroomMembersByClass
+     * @param  array<int, array<string, mixed>>  $orangTuaMap
      * @return array{synced: int, failed: int}
      */
     private function syncStudents(
         array $items,
         array $unitMap,
         array $classroomMap,
-        array $classroomMembersByClass
+        array $classroomMembersByClass,
+        array $orangTuaMap = []
     ): array {
         $fallbackUnit = collect($unitMap)->first() ?? EducationUnit::query()->first();
         $studentByMdmId = [];
@@ -1128,7 +1279,10 @@ class MasterDataSyncService
                 $student = Student::query()->create($data);
             }
 
-            $orangTua = is_array($item['orang_tua'] ?? null) ? $item['orang_tua'] : null;
+            $orangTuaId = (int) ($item['orang_tua_id'] ?? 0);
+            $orangTua = is_array($item['orang_tua'] ?? null)
+                ? $item['orang_tua']
+                : ($orangTuaMap[$orangTuaId] ?? null);
             if ($orangTua !== null) {
                 StudentGuardian::query()->updateOrCreate(
                     ['student_id' => $student->id],

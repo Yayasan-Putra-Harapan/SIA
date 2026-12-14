@@ -277,6 +277,29 @@ class MasterDataApiIntegrationTest extends TestCase
                 ],
                 'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 1],
             ], 200),
+            'https://mdm.putraharapan.my.id/api/v1/jadwal-pelajaran*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 501,
+                        'kelas_id' => 40,
+                        'tahun_ajaran_id' => 5,
+                        'mata_pelajaran_id' => 10,
+                        'guru_id' => 23,
+                        'ruang' => ['nama_ruang' => 'Ruang 7A'],
+                        'hari' => 'senin',
+                        'jam_mulai' => '07:00',
+                        'jam_selesai' => '08:20',
+                        'is_aktif' => true,
+                    ],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 1],
+            ], 200),
+            'https://mdm.putraharapan.my.id/api/v1/orang-tua*' => Http::response([
+                'data' => [
+                    ['id' => 11, 'nama_ayah' => 'Budi', 'telepon' => '0812'],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1, 'total' => 1],
+            ], 200),
             'https://mdm.putraharapan.my.id/api/v1/siswa*' => Http::response([
                 'data' => [
                     ['id' => 65, 'nis' => '260001', 'nisn' => '0000000000', 'nama_lengkap' => 'Daiva Pentol', 'jenis_kelamin' => 'L', 'unit_id' => 4, 'status' => 'aktif', 'orang_tua' => ['nama_ayah' => 'Budi', 'telepon' => '0812']],
@@ -315,6 +338,7 @@ class MasterDataApiIntegrationTest extends TestCase
         $this->assertDatabaseHas('teachers', ['master_data_id' => 23]);
         $this->assertDatabaseHas('classrooms', ['master_data_id' => 40]);
         $this->assertDatabaseHas('subjects', ['master_data_id' => 10]);
+        $this->assertDatabaseHas('class_schedules', ['master_data_id' => 501, 'day_of_week' => 1, 'room' => 'Ruang 7A']);
         $this->assertDatabaseHas('students', ['master_data_id' => 65, 'nisn' => null]);
         $this->assertDatabaseHas('extracurriculars', ['master_data_id' => 38, 'name' => 'Pramuka']);
 

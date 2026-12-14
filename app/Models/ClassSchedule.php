@@ -28,6 +28,7 @@ class ClassSchedule extends Model
      * @var list<string>
      */
     protected $fillable = [
+        'master_data_id',
         'education_unit_id',
         'academic_year_id',
         'semester_id',

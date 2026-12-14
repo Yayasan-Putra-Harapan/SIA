@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\AdminYayasan;
 
 use App\Http\Controllers\Controller;
+use App\Models\ClassSchedule;
 use App\Models\Classroom;
 use App\Models\EducationUnit;
 use App\Models\Extracurricular;
@@ -58,6 +59,7 @@ class MasterDataIntegrationController extends Controller
                 'classrooms' => ['total' => Classroom::query()->count(), 'synced' => Classroom::query()->whereNotNull('master_data_id')->count()],
                 'subjects' => ['total' => Subject::query()->count(), 'synced' => Subject::query()->whereNotNull('master_data_id')->count()],
                 'students' => ['total' => Student::query()->count(), 'synced' => Student::query()->whereNotNull('master_data_id')->count()],
+                'schedules' => ['total' => ClassSchedule::query()->count(), 'synced' => ClassSchedule::query()->whereNotNull('master_data_id')->count()],
                 'extracurriculars' => ['total' => Extracurricular::query()->count(), 'synced' => Extracurricular::query()->whereNotNull('master_data_id')->count()],
                 'users' => ['total' => User::query()->count(), 'synced' => User::query()->whereNotNull('master_data_id')->count()],
             ],
@@ -71,7 +73,8 @@ class MasterDataIntegrationController extends Controller
                 ['endpoint' => '/guru & /karyawan', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Data pendidik, guru, dan wali kelas per unit.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
                 ['endpoint' => '/kelas & /kelas/{id}/siswa', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Rombongan belajar dan penempatan siswa aktif.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
                 ['endpoint' => '/mata-pelajaran & /guru-mapel', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Daftar mata pelajaran unit dan penugasan guru.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
-                ['endpoint' => '/siswa', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Data induk peserta didik beserta orang tua/wali.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/jadwal-pelajaran', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Jadwal pelajaran Senin–Sabtu per kelas, guru, dan ruangan.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
+                ['endpoint' => '/siswa & /orang-tua', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Data induk peserta didik beserta data orang tua/wali.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
                 ['endpoint' => '/ekstrakurikuler', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Daftar kegiatan ekstrakurikuler tiap unit.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
                 ['endpoint' => '/auth/login & /auth/logout', 'method' => 'POST', 'access' => 'User Credentials', 'description' => 'Autentikasi terintegrasi akun MDM (SSO).', 'verified' => (bool) config('masterdata.sso_login_enabled', true), 'last_http_status' => 200],
                 ['endpoint' => '/data-quality', 'method' => 'GET', 'access' => 'Bearer Token', 'description' => 'Ringkasan audit kualitas Master Data pusat.', 'verified' => $lastSync?->ok ?? false, 'last_http_status' => $lastSync?->http_status],
