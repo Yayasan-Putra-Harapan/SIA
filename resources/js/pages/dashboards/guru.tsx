@@ -192,7 +192,7 @@ export default function GuruDashboard({ teacher, assignments, summary, weeklySch
                                 Nilai akademik di bawah KKM pada kelas dan mata pelajaran yang Anda ampu.
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="overflow-x-auto">
+                        <CardContent className="max-h-[300px] overflow-x-auto overflow-y-auto">
                             {!summary || summary.attentionStudents.length === 0 ? (
                                 <p className="text-xs text-muted-foreground">
                                     Belum ada catatan nilai di bawah KKM pada periode semester aktif.
@@ -289,7 +289,7 @@ export default function GuruDashboard({ teacher, assignments, summary, weeklySch
                                 Belum ada penugasan kelas atau mata pelajaran yang tercatat untuk akun Anda.
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
                                 {assignments.map((item) => (
                                     <Card
                                         key={item.id}

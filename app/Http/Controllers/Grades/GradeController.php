@@ -17,6 +17,7 @@ use App\Models\Student;
 use App\Models\Subject;
 use App\Services\AcademicGradeService;
 use App\Services\MasterData\MdmRepository;
+use App\Services\ReportCardService;
 use App\Support\GradeQueryBuilder;
 use App\Support\MasterDataScope;
 use Illuminate\Http\RedirectResponse;
@@ -30,7 +31,8 @@ class GradeController extends Controller
 {
     public function __construct(
         private readonly AcademicGradeService $gradeService,
-        private readonly MdmRepository $mdmRepository
+        private readonly MdmRepository $mdmRepository,
+        private readonly ReportCardService $reportCardService
     ) {}
 
     public function index(Request $request): Response
@@ -427,7 +429,11 @@ class GradeController extends Controller
             }
         });
 
-        return back()->with('success', count($validated['grades']).' nilai akhir siswa berhasil disimpan.');
+        foreach (collect($validated['grades'])->pluck('student_id')->map(static fn ($id): int => (int) $id)->unique() as $studentId) {
+            $this->reportCardService->syncAfterGradeChange($studentId, $academicYearId, $semesterId, $user);
+        }
+
+        return back()->with('success', count($validated['grades']).' nilai akhir siswa berhasil disimpan dan disinkronkan ke rapor.');
     }
 
     public function show(Request $request, Grade $grade): Response
@@ -485,7 +491,14 @@ class GradeController extends Controller
             }
         });
 
-        return back()->with('success', 'Nilai akhir siswa berhasil diperbarui.');
+        $this->reportCardService->syncAfterGradeChange(
+            (int) $grade->student_id,
+            (int) $grade->academic_year_id,
+            (int) $grade->semester_id,
+            $request->user()
+        );
+
+        return back()->with('success', 'Nilai akhir siswa berhasil diperbarui dan disinkronkan ke rapor.');
     }
 
     public function export(Request $request): StreamedResponse

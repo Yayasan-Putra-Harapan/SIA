@@ -4,6 +4,7 @@ import {
     type AhpEvaluatorItem,
 } from '@/components/ahp/ahp-types-and-badges';
 import { RoleHeroBanner } from '@/components/dashboard/role-ui';
+import InputError from '@/components/input-error';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,25 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem } from '@/types';
-import { Head, Link, router } from '@inertiajs/react';
-import { Award, Check, CheckCircle2, Edit, X } from 'lucide-react';
-import { useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Award, Check, CheckCircle2, Edit, Layers, Save, ShieldCheck, SlidersHorizontal, Users, X } from 'lucide-react';
+import { FormEventHandler, useState } from 'react';
+
+interface NormalizationConfigItem {
+    id: number;
+    version_number: number;
+    c1_min: number;
+    c1_max: number;
+    c2_min: number;
+    c2_max: number;
+    c2_is_research_approved: boolean;
+    c3_min: number;
+    c3_max: number;
+    c3_is_research_approved: boolean;
+    c4_min: number;
+    c4_max: number;
+    documentation_notes: string;
+}
 
 interface AhpIndexProps {
     criteria: AhpCriterionItem[];
@@ -25,21 +42,41 @@ interface AhpIndexProps {
         message: string;
         weights?: Record<string, number> | null;
     };
+    normalizationConfig: NormalizationConfigItem;
     canManage: boolean;
 }
 
-const breadcrumbs: BreadcrumbItem[] = [{ title: 'Kriteria Risiko', href: '/ahp' }];
+const breadcrumbs: BreadcrumbItem[] = [{ title: 'Kriteria & AHP', href: '/ahp' }];
 
 export default function AhpIndex({
     criteria,
     evaluators,
     riskScoringStatus,
+    normalizationConfig,
     canManage,
 }: AhpIndexProps) {
+    const [activeTab, setActiveTab] = useState<'evaluators' | 'criteria' | 'categories'>('evaluators');
     const [editingCriterionId, setEditingCriterionId] = useState<number | null>(null);
     const [criterionName, setCriterionName] = useState('');
     const [criterionDescription, setCriterionDescription] = useState('');
     const [savingCriterion, setSavingCriterion] = useState(false);
+    const [adoptingWeights, setAdoptingWeights] = useState(false);
+
+    const normForm = useForm({
+        c1_min: String(normalizationConfig.c1_min ?? 0),
+        c1_max: String(normalizationConfig.c1_max ?? 100),
+        c2_min: String(normalizationConfig.c2_min ?? 0),
+        c2_max: String(normalizationConfig.c2_max ?? 20),
+        c2_is_research_approved: Boolean(normalizationConfig.c2_is_research_approved ?? true),
+        c3_min: String(normalizationConfig.c3_min ?? 0),
+        c3_max: String(normalizationConfig.c3_max ?? 100),
+        c3_is_research_approved: Boolean(normalizationConfig.c3_is_research_approved ?? true),
+        c4_min: String(normalizationConfig.c4_min ?? 0),
+        c4_max: String(normalizationConfig.c4_max ?? 100),
+        documentation_notes:
+            normalizationConfig.documentation_notes ||
+            'Penetapan kategori dan rentang penilaian kriteria risiko akademik.',
+    });
 
     const startEditCriterion = (c: AhpCriterionItem) => {
         setEditingCriterionId(c.id);
@@ -60,11 +97,40 @@ export default function AhpIndex({
         );
     };
 
+    const consistentAssessmentIds = evaluators
+        .map((e) => e.current_assessment)
+        .filter((a): a is NonNullable<typeof a> => Boolean(a && a.is_consistent && !a.is_test_data))
+        .map((a) => a.id);
+
+    const adoptCombinedWeights = () => {
+        if (consistentAssessmentIds.length === 0) return;
+        setAdoptingWeights(true);
+        router.post(
+            route('risk.config.adopt-ahp'),
+            {
+                combination_method: 'geometric_mean',
+                assessment_ids: consistentAssessmentIds,
+                methodology_notes: 'Penetapan bobot gabungan Geometric Mean dari Kepala Sekolah SD, SMP, dan SMA.',
+            },
+            {
+                preserveScroll: true,
+                onFinish: () => setAdoptingWeights(false),
+            }
+        );
+    };
+
+    const submitNormalization: FormEventHandler = (e) => {
+        e.preventDefault();
+        normForm.post(route('risk.config.normalization'), {
+            preserveScroll: true,
+        });
+    };
+
     const activeWeights = riskScoringStatus.weights ?? null;
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Kriteria Penilaian Risiko" />
+            <Head title="Kriteria & Pembobotan AHP" />
 
             <div className="flex flex-1 flex-col gap-5 p-4 sm:gap-6 md:p-6">
                 <FlashBanner />
@@ -73,11 +139,11 @@ export default function AhpIndex({
                     badges={
                         <Badge className="flex items-center gap-1.5 border-0 bg-white/20 text-white backdrop-blur-xs">
                             <Award className="h-3.5 w-3.5" />
-                            <span>Kriteria &amp; Pembobotan</span>
+                            <span>Kriteria, Kategori &amp; Pembobotan AHP</span>
                         </Badge>
                     }
-                    title="Kriteria Penilaian &amp; Kepala Sekolah"
-                    description="Atur 4 kriteria penilaian risiko (C1–C4) serta perbandingan tingkat kepentingan dari 3 Kepala Sekolah (SD, SMP, SMA)."
+                    title="Pengaturan Kriteria &amp; Pembobotan"
+                    description="Kelola isian kategori &amp; rentang penilaian risiko, 4 kriteria utama (C1–C4), serta penilaian dari 3 Kepala Sekolah (SD, SMP, SMA)."
                     actions={
                         <Button
                             asChild
@@ -89,176 +155,465 @@ export default function AhpIndex({
                     }
                 />
 
-                {/* 4 Kriteria Risiko (C1-C4) + Bobot Aktif */}
-                <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-sky-900/60 dark:bg-slate-900">
-                    <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
+                {/* Ringkasan Bobot Aktif + Tab Navigasi Horizontal */}
+                <div className="flex flex-col gap-3 rounded-2xl border border-[#DDF4FF] bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between dark:border-sky-900/60 dark:bg-slate-900">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant={activeTab === 'evaluators' ? 'default' : 'outline'}
+                            onClick={() => setActiveTab('evaluators')}
+                            className={`rounded-xl text-xs ${
+                                activeTab === 'evaluators'
+                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A]'
+                                    : 'border-[#DDF4FF] text-[#12618F]'
+                            }`}
+                        >
+                            <Users className="mr-1.5 h-3.5 w-3.5" />
+                            3 Kepala Sekolah (SD/SMP/SMA)
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant={activeTab === 'criteria' ? 'default' : 'outline'}
+                            onClick={() => setActiveTab('criteria')}
+                            className={`rounded-xl text-xs ${
+                                activeTab === 'criteria'
+                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A]'
+                                    : 'border-[#DDF4FF] text-[#12618F]'
+                            }`}
+                        >
+                            <Layers className="mr-1.5 h-3.5 w-3.5" />
+                            4 Kriteria (C1–C4)
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant={activeTab === 'categories' ? 'default' : 'outline'}
+                            onClick={() => setActiveTab('categories')}
+                            className={`rounded-xl text-xs ${
+                                activeTab === 'categories'
+                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A]'
+                                    : 'border-[#DDF4FF] text-[#12618F]'
+                            }`}
+                        >
+                            <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                            Isian Kategori &amp; Batas Nilai
+                        </Button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {riskScoringStatus.ready && activeWeights ? (
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                <Badge className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-50">
+                                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                    Bobot Aktif:
+                                </Badge>
+                                {(['C1', 'C2', 'C3', 'C4'] as const).map((code) => (
+                                    <Badge key={code} variant="outline" className="bg-[#F4FAFD] font-mono text-[#12618F]">
+                                        {code}: {((activeWeights[code] ?? 0) * 100).toFixed(1)}%
+                                    </Badge>
+                                ))}
+                            </div>
+                        ) : (
+                            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+                                Bobot AHP Belum Disahkan
+                            </Badge>
+                        )}
+                        {canManage && consistentAssessmentIds.length > 0 && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={adoptingWeights}
+                                onClick={adoptCombinedWeights}
+                                className="h-8 rounded-xl bg-[#08A9E8] text-xs text-white hover:bg-[#12618F]"
+                            >
+                                <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                                {adoptingWeights ? 'Menetapkan...' : 'Tetapkan Bobot Gabungan'}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Tab 1: Penilaian 3 Kepala Sekolah (Sudah Terisi & Dapat Diedit) */}
+                {activeTab === 'evaluators' && (
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                        {evaluators.map((evaluator) => {
+                            const assessment = evaluator.current_assessment;
+
+                            return (
+                                <Card
+                                    key={evaluator.id}
+                                    className="flex flex-col justify-between rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-sky-900/60 dark:bg-slate-900"
+                                >
+                                    <CardHeader className="border-b border-[#DDF4FF] pb-3 dark:border-sky-900/50">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <Badge className="bg-[#DDF4FF] text-[#12618F] hover:bg-[#DDF4FF]">
+                                                {evaluator.school_level.toUpperCase()}
+                                            </Badge>
+                                            <AhpConsistencyBadge isConsistent={assessment?.is_consistent ?? null} />
+                                        </div>
+                                        <CardTitle className="pt-2 text-base text-[#12618F] dark:text-slate-100">
+                                            {evaluator.title}
+                                        </CardTitle>
+                                        <CardDescription className="text-xs">
+                                            {evaluator.evaluator_name || 'Nama kepala sekolah belum diisi'}
+                                            {assessment ? ` • Diperbarui ${assessment.assessment_date}` : ''}
+                                        </CardDescription>
+                                    </CardHeader>
+
+                                    <CardContent className="space-y-3 pt-4 text-sm">
+                                        {assessment ? (
+                                            <div className="space-y-1.5 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3">
+                                                {(assessment.priority_weights ?? []).map((pw) => {
+                                                    const crit = criteria.find((c) => c.code === pw.criterion_code);
+                                                    return (
+                                                        <div key={pw.criterion_code} className="flex items-center justify-between gap-2 text-xs">
+                                                            <span className="truncate font-medium text-[#12618F]">
+                                                                {pw.criterion_code} — {crit?.name ?? pw.criterion_code}
+                                                            </span>
+                                                            <span className="shrink-0 font-mono font-semibold text-[#0F2D4A]">
+                                                                {pw.percentage.toFixed(1)}%
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            <div className="rounded-lg border border-dashed border-[#DDF4FF] bg-[#F4FAFD] p-4 text-center text-xs text-muted-foreground">
+                                                Belum ada penilaian yang diisi.
+                                            </div>
+                                        )}
+
+                                        {canManage && (
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                className="w-full bg-[#08A9E8] text-white hover:bg-[#12618F]"
+                                            >
+                                                <Link href={route('ahp.input', evaluator.id)}>
+                                                    <Edit className="mr-1.5 h-3.5 w-3.5" />
+                                                    Edit Penilaian {evaluator.school_level.toUpperCase()}
+                                                </Link>
+                                            </Button>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            );
+                        })}
+                    </div>
+                )}
+
+                {/* Tab 2: 4 Kriteria Risiko (C1-C4) */}
+                {activeTab === 'criteria' && (
+                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-sky-900/60 dark:bg-slate-900">
+                        <CardHeader>
                             <CardTitle className="text-base text-[#12618F] dark:text-slate-100">
                                 4 Kriteria Analisis Risiko (C1–C4)
                             </CardTitle>
                             <CardDescription>
-                                Nama dan deskripsi kriteria dapat diedit sesuai kebutuhan sekolah.
+                                Nama dan deskripsi kriteria dapat diedit sesuai kebutuhan kebijakan sekolah.
                             </CardDescription>
-                        </div>
-                        {riskScoringStatus.ready && (
-                            <Badge className="w-fit border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-50">
-                                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                Bobot Aktif Siap Digunakan
-                            </Badge>
-                        )}
-                    </CardHeader>
-                    <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        {criteria.map((c) => {
-                            const isEditing = editingCriterionId === c.id;
-                            const weightPct =
-                                activeWeights && activeWeights[c.code] !== undefined
-                                    ? (Number(activeWeights[c.code]) * 100).toFixed(1)
-                                    : null;
+                        </CardHeader>
+                        <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                            {criteria.map((c) => {
+                                const isEditing = editingCriterionId === c.id;
+                                const weightPct =
+                                    activeWeights && activeWeights[c.code] !== undefined
+                                        ? (Number(activeWeights[c.code]) * 100).toFixed(1)
+                                        : null;
 
-                            return (
-                                <div
-                                    key={c.code}
-                                    className="rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-4 dark:border-sky-900/50 dark:bg-slate-950"
-                                >
-                                    {isEditing ? (
-                                        <div className="space-y-2.5">
-                                            <div className="flex items-center justify-between">
-                                                <Badge className="bg-[#12618F] text-white">{c.code}</Badge>
-                                                <span className="text-[11px] text-muted-foreground">Edit Kriteria</span>
-                                            </div>
-                                            <div className="space-y-1">
-                                                <Label className="text-xs">Nama Kriteria</Label>
-                                                <Input
-                                                    value={criterionName}
-                                                    onChange={(e) => setCriterionName(e.target.value)}
-                                                    className="h-8 bg-white text-xs"
-                                                />
-                                            </div>
-                                            <div className="space-y-1">
-                                                <Label className="text-xs">Keterangan</Label>
-                                                <Input
-                                                    value={criterionDescription}
-                                                    onChange={(e) => setCriterionDescription(e.target.value)}
-                                                    className="h-8 bg-white text-xs"
-                                                />
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    disabled={savingCriterion}
-                                                    onClick={() => saveCriterion(c.id)}
-                                                    className="h-7 bg-[#08A9E8] text-xs text-white hover:bg-[#12618F]"
-                                                >
-                                                    <Check className="mr-1 h-3 w-3" />
-                                                    Simpan
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    onClick={() => setEditingCriterionId(null)}
-                                                    className="h-7 text-xs"
-                                                >
-                                                    <X className="mr-1 h-3 w-3" />
-                                                    Batal
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <>
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="flex items-center gap-2">
+                                return (
+                                    <div
+                                        key={c.code}
+                                        className="rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-4 dark:border-sky-900/50 dark:bg-slate-950"
+                                    >
+                                        {isEditing ? (
+                                            <div className="space-y-2.5">
+                                                <div className="flex items-center justify-between">
                                                     <Badge className="bg-[#12618F] text-white">{c.code}</Badge>
-                                                    <h3 className="font-semibold text-[#12618F] dark:text-sky-200">{c.name}</h3>
+                                                    <span className="text-[11px] text-muted-foreground">Edit Kriteria</span>
                                                 </div>
-                                                <div className="flex items-center gap-1.5">
-                                                    {weightPct !== null && (
-                                                        <Badge variant="outline" className="bg-white font-mono text-xs text-[#08A9E8]">
-                                                            {weightPct}%
-                                                        </Badge>
-                                                    )}
-                                                    {canManage && (
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            onClick={() => startEditCriterion(c)}
-                                                            className="h-7 px-2 text-xs text-[#12618F]"
-                                                        >
-                                                            <Edit className="mr-1 h-3 w-3" />
-                                                            Edit
-                                                        </Button>
-                                                    )}
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">Nama Kriteria</Label>
+                                                    <Input
+                                                        value={criterionName}
+                                                        onChange={(e) => setCriterionName(e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-xs">Keterangan</Label>
+                                                    <Input
+                                                        value={criterionDescription}
+                                                        onChange={(e) => setCriterionDescription(e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                                <div className="flex gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        disabled={savingCriterion}
+                                                        onClick={() => saveCriterion(c.id)}
+                                                        className="h-7 bg-[#08A9E8] text-xs text-white hover:bg-[#12618F]"
+                                                    >
+                                                        <Check className="mr-1 h-3 w-3" />
+                                                        Simpan
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() => setEditingCriterionId(null)}
+                                                        className="h-7 text-xs"
+                                                    >
+                                                        <X className="mr-1 h-3 w-3" />
+                                                        Batal
+                                                    </Button>
                                                 </div>
                                             </div>
-                                            <p className="mt-1.5 text-xs text-muted-foreground">{c.description}</p>
-                                        </>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </CardContent>
-                </Card>
-
-                {/* Penilaian 3 Kepala Sekolah (SD, SMP, SMA) */}
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                    {evaluators.map((evaluator) => {
-                        const assessment = evaluator.current_assessment;
-
-                        return (
-                            <Card
-                                key={evaluator.id}
-                                className="flex flex-col justify-between rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-sky-900/60 dark:bg-slate-900"
-                            >
-                                <CardHeader className="border-b border-[#DDF4FF] pb-3 dark:border-sky-900/50">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <Badge className="bg-[#DDF4FF] text-[#12618F] hover:bg-[#DDF4FF]">
-                                            {evaluator.school_level.toUpperCase()}
-                                        </Badge>
-                                        <AhpConsistencyBadge isConsistent={assessment?.is_consistent ?? null} />
-                                    </div>
-                                    <CardTitle className="pt-2 text-base text-[#12618F] dark:text-slate-100">
-                                        {evaluator.title}
-                                    </CardTitle>
-                                    <CardDescription className="text-xs">
-                                        {evaluator.evaluator_name || 'Nama evaluator belum diisi'}
-                                    </CardDescription>
-                                </CardHeader>
-
-                                <CardContent className="space-y-3 pt-4 text-sm">
-                                    {assessment ? (
-                                        <div className="space-y-1.5 rounded-lg bg-[#F4FAFD] p-3">
-                                            {(assessment.priority_weights ?? []).map((pw) => (
-                                                <div key={pw.criterion_code} className="flex justify-between text-xs">
-                                                    <span className="font-medium text-[#12618F]">{pw.criterion_code}</span>
-                                                    <span className="font-mono font-semibold">{pw.percentage.toFixed(1)}%</span>
+                                        ) : (
+                                            <>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <Badge className="bg-[#12618F] text-white">{c.code}</Badge>
+                                                        <h3 className="font-semibold text-[#12618F] dark:text-sky-200">{c.name}</h3>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5">
+                                                        {weightPct !== null && (
+                                                            <Badge variant="outline" className="bg-white font-mono text-xs text-[#08A9E8]">
+                                                                {weightPct}%
+                                                            </Badge>
+                                                        )}
+                                                        {canManage && (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                onClick={() => startEditCriterion(c)}
+                                                                className="h-7 px-2 text-xs text-[#12618F]"
+                                                            >
+                                                                <Edit className="mr-1 h-3 w-3" />
+                                                                Edit
+                                                            </Button>
+                                                        )}
+                                                    </div>
                                                 </div>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <div className="rounded-lg border border-dashed border-[#DDF4FF] bg-[#F4FAFD] p-4 text-center text-xs text-muted-foreground">
-                                            Belum ada penilaian yang diisi.
-                                        </div>
-                                    )}
+                                                <p className="mt-1.5 text-xs text-muted-foreground">{c.description}</p>
+                                            </>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </CardContent>
+                    </Card>
+                )}
 
-                                    {canManage && (
-                                        <Button
-                                            asChild
-                                            size="sm"
-                                            className="w-full bg-[#08A9E8] text-white hover:bg-[#12618F]"
-                                        >
-                                            <Link href={route('ahp.input', evaluator.id)}>
-                                                <Edit className="mr-1.5 h-3.5 w-3.5" />
-                                                Edit Penilaian
-                                            </Link>
-                                        </Button>
-                                    )}
+                {/* Tab 3: Isian Kategori Risiko & Rentang Penilaian */}
+                {activeTab === 'categories' && (
+                    <div className="space-y-4">
+                        {/* 3 Kategori Risiko (Aman / Warning / Bahaya) */}
+                        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+                            <Card className="rounded-xl border-emerald-200 bg-emerald-50/70 shadow-xs">
+                                <CardHeader className="pb-2">
+                                    <div className="flex items-center justify-between">
+                                        <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Aman (Hijau)</Badge>
+                                        <span className="font-mono text-xs font-bold text-emerald-800">0,00 – 0,33</span>
+                                    </div>
+                                    <CardTitle className="pt-1 text-sm text-emerald-900">Risiko Rendah</CardTitle>
+                                </CardHeader>
+                                <CardContent className="text-xs text-emerald-900/90">
+                                    Capaian nilai dan kehadiran siswa stabil di atas KKM. Pertahankan bimbingan rutin.
                                 </CardContent>
                             </Card>
-                        );
-                    })}
-                </div>
+
+                            <Card className="rounded-xl border-amber-200 bg-amber-50/75 shadow-xs">
+                                <CardHeader className="pb-2">
+                                    <div className="flex items-center justify-between">
+                                        <Badge className="bg-amber-500 text-white hover:bg-amber-500">Warning (Kuning)</Badge>
+                                        <span className="font-mono text-xs font-bold text-amber-900">0,34 – 0,67</span>
+                                    </div>
+                                    <CardTitle className="pt-1 text-sm text-amber-900">Risiko Sedang</CardTitle>
+                                </CardHeader>
+                                <CardContent className="text-xs text-amber-900/90">
+                                    Terdeteksi penurunan nilai, mata pelajaran mendekati/di bawah KKM, atau presensi menurun. Perlu tindakan preventif terarah.
+                                </CardContent>
+                            </Card>
+
+                            <Card className="rounded-xl border-red-200 bg-red-50/75 shadow-xs">
+                                <CardHeader className="pb-2">
+                                    <div className="flex items-center justify-between">
+                                        <Badge className="bg-red-600 text-white hover:bg-red-600">Bahaya (Merah)</Badge>
+                                        <span className="font-mono text-xs font-bold text-red-900">0,68 – 1,00</span>
+                                    </div>
+                                    <CardTitle className="pt-1 text-sm text-red-900">Risiko Tinggi</CardTitle>
+                                </CardHeader>
+                                <CardContent className="text-xs text-red-900/90">
+                                    Membutuhkan pendampingan intensif wali kelas, remedial segera, dan komunikasi langsung dengan orang tua/wali.
+                                </CardContent>
+                            </Card>
+                        </div>
+
+                        {/* Form Isian Rentang Penilaian Kriteria C1-C4 */}
+                        <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-sky-900/60 dark:bg-slate-900">
+                            <CardHeader>
+                                <CardTitle className="text-base text-[#12618F]">
+                                    Isian Batas Penilaian Kriteria (Versi #{normalizationConfig.version_number})
+                                </CardTitle>
+                                <CardDescription>
+                                    Tentukan batas minimum dan maksimum tiap kriteria sebagai acuan konversi nilai siswa ke skala risiko 0–1.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <form onSubmit={submitNormalization} className="space-y-4">
+                                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4">
+                                        <div className="space-y-2 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3.5">
+                                            <p className="text-xs font-bold text-[#12618F]">C1 — Rata-rata Nilai</p>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Min</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c1_min}
+                                                        onChange={(e) => normForm.setData('c1_min', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Maks</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c1_max}
+                                                        onChange={(e) => normForm.setData('c1_max', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <InputError message={normForm.errors.c1_min || normForm.errors.c1_max} />
+                                        </div>
+
+                                        <div className="space-y-2 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3.5">
+                                            <p className="text-xs font-bold text-[#12618F]">C2 — Penurunan Nilai (Poin)</p>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Min</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c2_min}
+                                                        onChange={(e) => normForm.setData('c2_min', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Batas Maks</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c2_max}
+                                                        onChange={(e) => normForm.setData('c2_max', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <InputError message={normForm.errors.c2_min || normForm.errors.c2_max} />
+                                        </div>
+
+                                        <div className="space-y-2 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3.5">
+                                            <p className="text-xs font-bold text-[#12618F]">C3 — Mapel &lt; KKM (%)</p>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Min (%)</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c3_min}
+                                                        onChange={(e) => normForm.setData('c3_min', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Maks (%)</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c3_max}
+                                                        onChange={(e) => normForm.setData('c3_max', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <InputError message={normForm.errors.c3_min || normForm.errors.c3_max} />
+                                        </div>
+
+                                        <div className="space-y-2 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3.5">
+                                            <p className="text-xs font-bold text-[#12618F]">C4 — Kehadiran (%)</p>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Min (%)</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c4_min}
+                                                        onChange={(e) => normForm.setData('c4_min', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label className="text-[11px]">Maks (%)</Label>
+                                                    <Input
+                                                        type="number"
+                                                        step="0.01"
+                                                        disabled={!canManage}
+                                                        value={normForm.data.c4_max}
+                                                        onChange={(e) => normForm.setData('c4_max', e.target.value)}
+                                                        className="h-8 bg-white text-xs"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <InputError message={normForm.errors.c4_min || normForm.errors.c4_max} />
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                        <div className="flex-1 space-y-1">
+                                            <Label htmlFor="doc_notes" className="text-xs">
+                                                Catatan Kebijakan Kategori
+                                            </Label>
+                                            <Input
+                                                id="doc_notes"
+                                                disabled={!canManage}
+                                                value={normForm.data.documentation_notes}
+                                                onChange={(e) => normForm.setData('documentation_notes', e.target.value)}
+                                            />
+                                            <InputError message={normForm.errors.documentation_notes} />
+                                        </div>
+                                        {canManage && (
+                                            <Button
+                                                type="submit"
+                                                disabled={normForm.processing}
+                                                className="bg-[#08A9E8] text-white hover:bg-[#12618F]"
+                                            >
+                                                <Save className="mr-2 h-4 w-4" />
+                                                Simpan Kategori &amp; Batas
+                                            </Button>
+                                        )}
+                                    </div>
+                                </form>
+                            </CardContent>
+                        </Card>
+                    </div>
+                )}
             </div>
         </AppLayout>
     );

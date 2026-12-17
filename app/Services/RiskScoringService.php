@@ -63,6 +63,78 @@ class RiskScoringService
     }
 
     /**
+     * Hasilkan rekomendasi tindakan preventif yang rapi dan terarah sesuai status dan faktor pemicu dominan.
+     *
+     * @return array{priority: string, summary: string, steps: list<string>}
+     */
+    public static function buildPreventiveAction(
+        string $category,
+        ?string $topDriverCode,
+        ?float $c1,
+        ?float $c2,
+        ?float $c3,
+        ?float $c4
+    ): array {
+        if ($category === 'tinggi') {
+            $summary = match ($topDriverCode) {
+                'C3' => 'Program remedial terjadwal pada mapel di bawah KKM & pendampingan wali kelas.',
+                'C2' => 'Evaluasi penurunan nilai drastis & sesi coaching belajar terarah bersama guru.',
+                'C4' => 'Pemanggilan/komunikasi orang tua terkait ketidakhadiran & pemantauan absensi harian.',
+                default => 'Pendampingan belajar intensif lintas mapel & koordinasi wali kelas dengan orang tua.',
+            };
+
+            $steps = [
+                $c3 !== null && $c3 > 0
+                    ? sprintf('Jadwalkan klinik/remedial terstruktur pada %.0f%% mata pelajaran yang masih di bawah KKM.', $c3)
+                    : 'Petakan mata pelajaran prioritas bersama guru pengampu untuk penguatan materi.',
+                $c2 !== null && $c2 > 0
+                    ? sprintf('Tinjau penyebab penurunan nilai sebesar %.1f poin bersama siswa dan wali kelas.', $c2)
+                    : 'Susun target peningkatan bertahap nilai harian dan tugas terstruktur.',
+                $c4 !== null && $c4 < 85
+                    ? sprintf('Libatkan orang tua/wali untuk menindaklanjuti tingkat kehadiran (%.1f%%).', $c4)
+                    : 'Lakukan evaluasi perkembangan berkala setiap 2 minggu dengan orang tua/wali.',
+            ];
+
+            return [
+                'priority' => 'Prioritas Tinggi (Preventif Segera)',
+                'summary' => $summary,
+                'steps' => $steps,
+            ];
+        }
+
+        if ($category === 'sedang') {
+            $summary = match ($topDriverCode) {
+                'C3' => 'Latihan tambahan pada mata pelajaran yang belum tuntas agar tidak berlanjut.',
+                'C2' => 'Pemantauan tren belajar siswa & konsultasi ringan agar nilai kembali naik.',
+                'C4' => 'Konfirmasi kendala kehadiran siswa secara berkala ke orang tua/wali.',
+                default => 'Pembinaan belajar terarah & evaluasi tugas mingguan untuk menaikkan capaian nilai.',
+            };
+
+            $steps = [
+                $c1 !== null
+                    ? sprintf('Dorong peningkatan rata-rata nilai (saat ini %.1f) lewat latihan soal terarah.', $c1)
+                    : 'Berikan pendampingan tugas mingguan oleh guru mapel.',
+                'Jadwalkan sesi evaluasi singkat bersama wali kelas sebelum penilaian akhir semester.',
+            ];
+
+            return [
+                'priority' => 'Preventif Terarah',
+                'summary' => $summary,
+                'steps' => $steps,
+            ];
+        }
+
+        return [
+            'priority' => 'Pemantauan Rutin',
+            'summary' => 'Pertahankan konsistensi belajar, nilai di atas KKM, dan kedisiplinan kehadiran.',
+            'steps' => [
+                'Berikan apresiasi berkala dan dorong keterlibatan dalam pengayaan atau ekstrakurikuler.',
+                'Pertahankan kehadiran dan ritme belajar yang sudah stabil.',
+            ],
+        ];
+    }
+
+    /**
      * Kelompokkan siswa berisiko (Bahaya/Tinggi & Warning/Sedang) secara otomatis per kelas.
      *
      * @param  Collection<int, StudentRiskAssessment>  $assessments
@@ -89,6 +161,14 @@ class RiskScoringService
                         $reasonText = $notes !== []
                             ? 'Data belum lengkap: ' . implode('; ', $notes)
                             : 'Data nilai atau kehadiran semester belum lengkap untuk dianalisis.';
+                        $preventiveAction = [
+                            'priority' => 'Lengkapi Data',
+                            'summary' => 'Lengkapi input nilai semester atau catatan presensi siswa agar evaluasi terbaca utuh.',
+                            'steps' => [
+                                'Periksa kelengkapan nilai akhir seluruh mata pelajaran kelas.',
+                                'Pastikan data presensi semester berjalan telah tercatat.',
+                            ],
+                        ];
                     } else {
                         $c1Text = $c1 !== null ? 'Rata-rata nilai ' . number_format($c1, 1) : 'Rata-rata -';
                         $c2Text = $c2 !== null
@@ -97,20 +177,29 @@ class RiskScoringService
                         $c3Text = $c3 !== null ? number_format($c3, 0) . '% mapel di bawah KKM' : 'mapel di bawah KKM -';
                         $c4Text = $c4 !== null ? 'presensi ' . number_format($c4, 1) . '%' : 'presensi -';
 
-                        $drivers = array_filter([
-                            'Rata-rata Nilai (C1)' => $r->contrib_c1 !== null ? (float) $r->contrib_c1 : 0.0,
-                            'Penurunan Nilai (C2)' => $r->contrib_c2 !== null ? (float) $r->contrib_c2 : 0.0,
-                            'Mapel di Bawah KKM (C3)' => $r->contrib_c3 !== null ? (float) $r->contrib_c3 : 0.0,
-                            'Presensi/Kehadiran (C4)' => $r->contrib_c4 !== null ? (float) $r->contrib_c4 : 0.0,
-                        ], static fn (float $v): bool => $v > 0);
-                        arsort($drivers);
-                        $topDriver = array_key_first($drivers);
+                        $drivers = [
+                            'C1' => $r->contrib_c1 !== null ? (float) $r->contrib_c1 : 0.0,
+                            'C2' => $r->contrib_c2 !== null ? (float) $r->contrib_c2 : 0.0,
+                            'C3' => $r->contrib_c3 !== null ? (float) $r->contrib_c3 : 0.0,
+                            'C4' => $r->contrib_c4 !== null ? (float) $r->contrib_c4 : 0.0,
+                        ];
+                        $driverLabels = [
+                            'C1' => 'Rata-rata Nilai (C1)',
+                            'C2' => 'Penurunan Nilai (C2)',
+                            'C3' => 'Mapel di Bawah KKM (C3)',
+                            'C4' => 'Presensi/Kehadiran (C4)',
+                        ];
+                        $positiveDrivers = array_filter($drivers, static fn (float $v): bool => $v > 0);
+                        arsort($positiveDrivers);
+                        $topDriverCode = array_key_first($positiveDrivers);
+                        $topDriver = $topDriverCode !== null ? $driverLabels[$topDriverCode] : null;
 
                         $driverSuffix = $r->risk_category === 'rendah'
                             ? ' Capaian akademik dan kehadiran terjaga baik.'
                             : ($topDriver !== null ? " Faktor utama: {$topDriver}." : '');
 
                         $reasonText = "{$c1Text}, {$c2Text}, {$c3Text}, {$c4Text}.{$driverSuffix}";
+                        $preventiveAction = self::buildPreventiveAction((string) $r->risk_category, $topDriverCode, $c1, $c2, $c3, $c4);
                     }
 
                     return [
@@ -127,7 +216,22 @@ class RiskScoringService
                         'c2_value' => $c2,
                         'c3_value' => $c3,
                         'c4_value' => $c4,
+                        'n1_value' => $r->n1_value !== null ? (float) $r->n1_value : null,
+                        'n2_value' => $r->n2_value !== null ? (float) $r->n2_value : null,
+                        'n3_value' => $r->n3_value !== null ? (float) $r->n3_value : null,
+                        'n4_value' => $r->n4_value !== null ? (float) $r->n4_value : null,
+                        'w1_value' => (float) $r->w1_value,
+                        'w2_value' => (float) $r->w2_value,
+                        'w3_value' => (float) $r->w3_value,
+                        'w4_value' => (float) $r->w4_value,
+                        'contrib_c1' => $r->contrib_c1 !== null ? (float) $r->contrib_c1 : null,
+                        'contrib_c2' => $r->contrib_c2 !== null ? (float) $r->contrib_c2 : null,
+                        'contrib_c3' => $r->contrib_c3 !== null ? (float) $r->contrib_c3 : null,
+                        'contrib_c4' => $r->contrib_c4 !== null ? (float) $r->contrib_c4 : null,
+                        'normalization_bounds' => $r->run?->normalization_snapshot,
+                        'explanation' => $r->explanation,
                         'reason_text' => $reasonText,
+                        'preventive_action' => $preventiveAction,
                     ];
                 };
 

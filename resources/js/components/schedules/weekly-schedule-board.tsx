@@ -219,7 +219,7 @@ export function WeeklyScheduleBoard({
                     </CardContent>
                 </Card>
             ) : selectedDay === 'matrix' ? (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6 print:grid-cols-6 print:gap-2">
+                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3 print:grid-cols-3 print:gap-2">
                     {DAYS.map((d) => {
                         const dayItems = schedules.filter((s) => s.day_of_week === d.day);
                         const isToday = d.day === dayOfWeek;

@@ -1,3 +1,4 @@
+import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { PaginationBar } from '@/components/master-data/pagination-bar';
 import { Badge } from '@/components/ui/badge';
@@ -110,55 +111,49 @@ export default function AlumniAdminIndex({
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <FlashBanner />
 
-                <div className="flex flex-col justify-between gap-4 rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-sky-50/70 p-6 shadow-xs md:flex-row md:items-center dark:border-sky-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/30">
-                    <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300">
-                            <Users className="h-5 w-5" />
-                            <span className="text-xs font-semibold uppercase tracking-wider">Manajemen Alumni</span>
-                        </div>
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                            Direktori &amp; Akun Alumni
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Kelola data alumni lintas angkatan, konversi siswa lulus, dan aktivasi akun login alumni.
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2 print:hidden">
-                        <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900">
-                            <Link href={route('alumni-admin.legalization.index')}>
-                                Legalisasi
-                            </Link>
-                        </Button>
-                        <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900">
-                            <Link href={route('alumni-admin.tracer.index')}>
-                                Tracer Study
-                            </Link>
-                        </Button>
-                        {isFoundationAdmin && (
-                            <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900">
-                                <Link href={route('alumni-admin.document-types.index')}>
-                                    Jenis Dokumen
+                <RoleHeroBanner
+                    className="print:hidden"
+                    badges={
+                        <Badge className="flex items-center gap-1.5 border-0 bg-white/20 text-white backdrop-blur-xs">
+                            <Users className="h-3.5 w-3.5" />
+                            <span>Manajemen Alumni</span>
+                        </Badge>
+                    }
+                    title="Direktori &amp; Akun Alumni"
+                    description="Kelola data alumni lintas angkatan, konversi siswa lulus, dan aktivasi akun login alumni."
+                    actions={
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                asChild
+                                variant="secondary"
+                                className="w-full rounded-xl bg-white/95 text-[#0F2D4A] hover:bg-white sm:w-auto"
+                            >
+                                <a href={route('alumni-admin.export', buildParams())}>
+                                    <Download className="mr-2 h-4 w-4 text-[#08A9E8]" />
+                                    Export CSV
+                                </a>
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => window.print()}
+                                className="w-full rounded-xl border border-white/25 bg-white/15 text-white hover:bg-white/25 sm:w-auto"
+                            >
+                                <Printer className="mr-2 h-4 w-4" />
+                                Cetak
+                            </Button>
+                            <Button
+                                asChild
+                                className="w-full rounded-xl border border-white/25 bg-[#08A9E8] text-white shadow-sm hover:bg-[#0694cc] sm:w-auto"
+                            >
+                                <Link href={route('alumni-admin.create')}>
+                                    <Plus className="mr-2 h-4 w-4" />
+                                    Tambah / Konversi Alumni
                                 </Link>
                             </Button>
-                        )}
-                        <Button asChild className="bg-sky-600 text-white hover:bg-sky-700">
-                            <Link href={route('alumni-admin.create')}>
-                                <Plus className="mr-2 h-4 w-4" />
-                                Tambah / Konversi Alumni
-                            </Link>
-                        </Button>
-                        <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900">
-                            <a href={route('alumni-admin.export', buildParams())}>
-                                <Download className="mr-2 h-4 w-4 text-sky-600" />
-                                Export CSV
-                            </a>
-                        </Button>
-                        <Button type="button" variant="outline" onClick={() => window.print()}>
-                            <Printer className="mr-2 h-4 w-4 text-sky-600" />
-                            Cetak
-                        </Button>
-                    </div>
-                </div>
+                        </div>
+                    }
+                />
 
                 {pendingChangeRequests.length > 0 && (
                     <Card className="rounded-xl border-amber-200 bg-amber-50/50 shadow-xs print:hidden dark:border-amber-900 dark:bg-amber-950/20">

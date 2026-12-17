@@ -320,108 +320,118 @@ export default function GradesIndex({
                         </form>
                     </CardHeader>
 
-                    <CardContent className="space-y-2.5">
+                    <CardContent>
                         {studentGroups.length === 0 ? (
                             <div className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 p-10 text-center text-sm text-muted-foreground dark:border-sky-900 dark:bg-slate-900/40">
                                 Belum ada nilai akademik yang tercatat sesuai filter yang dipilih.
                             </div>
                         ) : (
-                            studentGroups.map((group) => {
-                                const isOpen = Boolean(expandedKeys[group.group_key]);
-                                return (
-                                    <div
-                                        key={group.group_key}
-                                        className="overflow-hidden rounded-xl border border-[#DDF4FF] bg-white dark:border-sky-900/50 dark:bg-slate-950/30"
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={() => toggleExpand(group.group_key)}
-                                            className="flex w-full flex-wrap items-center justify-between gap-2 bg-[#F4FAFD]/70 px-4 py-3 text-left transition hover:bg-[#DDF4FF]/40"
+                            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                                {studentGroups.map((group) => {
+                                    const isOpen = Boolean(expandedKeys[group.group_key]);
+                                    return (
+                                        <div
+                                            key={group.group_key}
+                                            className={`overflow-hidden rounded-xl border border-[#DDF4FF] bg-white transition dark:border-sky-900/50 dark:bg-slate-950/30 ${
+                                                isOpen ? 'col-span-full ring-2 ring-[#08A9E8]/25' : ''
+                                            }`}
                                         >
-                                            <div className="flex items-center gap-2.5">
-                                                {isOpen ? (
-                                                    <ChevronDown className="h-4 w-4 shrink-0 text-[#08A9E8] print:hidden" />
-                                                ) : (
-                                                    <ChevronRight className="h-4 w-4 shrink-0 text-[#12618F] print:hidden" />
-                                                )}
-                                                <div>
-                                                    <p className="text-sm font-semibold text-[#12618F]">
-                                                        {group.student_name}{' '}
-                                                        <span className="font-mono text-xs font-normal text-muted-foreground">
-                                                            (NIS: {group.nis})
-                                                        </span>
-                                                    </p>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        {group.unit_code} • {group.classroom_name} • {group.semester_name}
-                                                    </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleExpand(group.group_key)}
+                                                className="flex w-full flex-wrap items-center justify-between gap-2 bg-[#F4FAFD]/70 px-4 py-3 text-left transition hover:bg-[#DDF4FF]/40"
+                                            >
+                                                <div className="flex items-center gap-2.5">
+                                                    {isOpen ? (
+                                                        <ChevronDown className="h-4 w-4 shrink-0 text-[#08A9E8] print:hidden" />
+                                                    ) : (
+                                                        <ChevronRight className="h-4 w-4 shrink-0 text-[#12618F] print:hidden" />
+                                                    )}
+                                                    <div>
+                                                        <p className="text-sm font-semibold text-[#12618F]">
+                                                            {group.student_name}{' '}
+                                                            <span className="font-mono text-xs font-normal text-muted-foreground">
+                                                                (NIS: {group.nis})
+                                                            </span>
+                                                        </p>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {group.unit_code} • {group.classroom_name} • {group.semester_name}
+                                                        </p>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                                                <Badge variant="outline">{group.subjects_count} Mapel</Badge>
-                                                <Badge className="bg-[#12618F] font-mono text-white">
-                                                    Rata-rata: {group.average_score.toFixed(1)}
-                                                </Badge>
-                                                {group.below_kkm_count > 0 ? (
-                                                    <Badge className="bg-rose-600 text-white">
-                                                        {group.below_kkm_count} Mapel &lt; KKM
+                                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                                    <Badge variant="outline">{group.subjects_count} Mapel</Badge>
+                                                    <Badge className="bg-[#12618F] font-mono text-white">
+                                                        Rata-rata: {group.average_score.toFixed(1)}
                                                     </Badge>
-                                                ) : (
-                                                    <Badge className="bg-emerald-600 text-white">Tuntas Semua</Badge>
-                                                )}
-                                            </div>
-                                        </button>
+                                                    {group.below_kkm_count > 0 ? (
+                                                        <Badge className="bg-rose-600 text-white">
+                                                            {group.below_kkm_count} Mapel &lt; KKM
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge className="bg-emerald-600 text-white">Tuntas Semua</Badge>
+                                                    )}
+                                                </div>
+                                            </button>
 
-                                        <div className={`${isOpen ? 'block' : 'hidden print:block'} border-t border-[#DDF4FF] p-3`}>
-                                            <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead>Mata Pelajaran</TableHead>
-                                                        <TableHead className="text-right">Nilai Akhir</TableHead>
-                                                        <TableHead className="text-right">KKM</TableHead>
-                                                        <TableHead>Status</TableHead>
-                                                        <TableHead className="text-right print:hidden">Aksi</TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {group.items.map((item) => (
-                                                        <TableRow key={item.id}>
-                                                            <TableCell className="text-xs font-medium">
-                                                                {item.subject_name}{' '}
-                                                                <span className="text-muted-foreground">({item.subject_code})</span>
-                                                            </TableCell>
-                                                            <TableCell className="text-right font-mono text-xs font-semibold">
-                                                                {item.final_score}
-                                                            </TableCell>
-                                                            <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                                                                {item.kkm_snapshot}
-                                                            </TableCell>
-                                                            <TableCell>
-                                                                <Badge
-                                                                    className={
-                                                                        item.is_passed
-                                                                            ? 'bg-emerald-600 text-white'
-                                                                            : 'bg-rose-600 text-white'
-                                                                    }
-                                                                >
-                                                                    {item.is_passed ? 'Tuntas' : 'Belum Tuntas'}
-                                                                </Badge>
-                                                            </TableCell>
-                                                            <TableCell className="text-right print:hidden">
-                                                                <Button asChild size="sm" variant="ghost" className="h-7 px-2">
-                                                                    <Link href={route('grades.show', item.id)}>
-                                                                        <Eye className="mr-1 h-3.5 w-3.5 text-[#08A9E8]" />
-                                                                        Edit
-                                                                    </Link>
-                                                                </Button>
-                                                            </TableCell>
+                                            <div
+                                                className={`${
+                                                    isOpen ? 'block' : 'hidden print:block'
+                                                } overflow-x-auto border-t border-[#DDF4FF] p-3`}
+                                            >
+                                                <Table>
+                                                    <TableHeader>
+                                                        <TableRow>
+                                                            <TableHead>Mata Pelajaran</TableHead>
+                                                            <TableHead className="text-right">Nilai Akhir</TableHead>
+                                                            <TableHead className="text-right">KKM</TableHead>
+                                                            <TableHead>Status</TableHead>
+                                                            <TableHead className="text-right print:hidden">Aksi</TableHead>
                                                         </TableRow>
-                                                    ))}
-                                                </TableBody>
-                                            </Table>
+                                                    </TableHeader>
+                                                    <TableBody>
+                                                        {group.items.map((item) => (
+                                                            <TableRow key={item.id}>
+                                                                <TableCell className="text-xs font-medium">
+                                                                    {item.subject_name}{' '}
+                                                                    <span className="text-muted-foreground">
+                                                                        ({item.subject_code})
+                                                                    </span>
+                                                                </TableCell>
+                                                                <TableCell className="text-right font-mono text-xs font-semibold">
+                                                                    {item.final_score}
+                                                                </TableCell>
+                                                                <TableCell className="text-right font-mono text-xs text-muted-foreground">
+                                                                    {item.kkm_snapshot}
+                                                                </TableCell>
+                                                                <TableCell>
+                                                                    <Badge
+                                                                        className={
+                                                                            item.is_passed
+                                                                                ? 'bg-emerald-600 text-white'
+                                                                                : 'bg-rose-600 text-white'
+                                                                        }
+                                                                    >
+                                                                        {item.is_passed ? 'Tuntas' : 'Belum Tuntas'}
+                                                                    </Badge>
+                                                                </TableCell>
+                                                                <TableCell className="text-right print:hidden">
+                                                                    <Button asChild size="sm" variant="ghost" className="h-7 px-2">
+                                                                        <Link href={route('grades.show', item.id)}>
+                                                                            <Eye className="mr-1 h-3.5 w-3.5 text-[#08A9E8]" />
+                                                                            Edit
+                                                                        </Link>
+                                                                    </Button>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ))}
+                                                    </TableBody>
+                                                </Table>
+                                            </div>
                                         </div>
-                                    </div>
-                                );
-                            })
+                                    );
+                                })}
+                            </div>
                         )}
                     </CardContent>
                 </Card>

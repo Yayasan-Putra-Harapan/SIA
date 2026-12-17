@@ -47,4 +47,11 @@ return [
         'timeout' => (int) env('SSO_TIMEOUT', 15),
     ],
 
+    'sia_attendance' => [
+        'enabled' => (bool) env('SIA_ATTENDANCE_ENABLED', false),
+        'base_url' => env('SIA_ATTENDANCE_API_BASE_URL') ? rtrim((string) env('SIA_ATTENDANCE_API_BASE_URL'), '/') : null,
+        'api_key' => env('SIA_ATTENDANCE_API_KEY'),
+        'timeout' => (int) env('SIA_ATTENDANCE_TIMEOUT', 15),
+    ],
+
 ];

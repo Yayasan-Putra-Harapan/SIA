@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem } from '@/types';
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { Clock, Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { useState } from 'react';
 
@@ -218,7 +218,7 @@ export default function SiswaReportCard({
                             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#DDF4FF] text-[#12618F]">
                                 <Clock className="h-6 w-6" />
                             </span>
-                            <div className="space-y-1">
+                            <div className="space-y-2">
                                 <h3 className="text-base font-semibold text-[#0F2D4A]">
                                     Rapor Semester Ini Belum Diterbitkan
                                 </h3>
@@ -226,6 +226,11 @@ export default function SiswaReportCard({
                                     Rapor hanya dapat dilihat, dicetak, atau diunduh setelah diperiksa kelengkapannya
                                     dan diterbitkan oleh pihak sekolah.
                                 </p>
+                                <div className="pt-2">
+                                    <Button asChild size="sm" variant="outline" className="border-[#DDF4FF] text-[#12618F]">
+                                        <Link href={route('siswa.grades')}>Lihat Nilai Akademik Sementara</Link>
+                                    </Button>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>

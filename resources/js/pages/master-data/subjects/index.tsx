@@ -1,3 +1,4 @@
+import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { ConfirmDialog } from '@/components/master-data/confirm-dialog';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { PaginationBar } from '@/components/master-data/pagination-bar';
@@ -89,23 +90,27 @@ export default function SubjectsIndex({ subjects, units, filters, isFoundationAd
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <FlashBanner />
 
-                <div className="flex flex-col justify-between gap-4 rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-sky-50/70 p-6 shadow-xs sm:flex-row sm:items-center dark:border-sky-900/50 dark:from-slate-900 dark:via-slate-900">
-                    <div className="space-y-1">
-                        <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
-                            <BookOpen className="h-6 w-6 text-sky-600" />
-                            <span>Mata Pelajaran &amp; KKM</span>
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Kelola mata pelajaran per unit pendidikan beserta nilai KKM dan riwayat KKM per tahun ajaran.
-                        </p>
-                    </div>
-                    <Button asChild className="bg-sky-600 text-white hover:bg-sky-700">
-                        <Link href={route('master-data.subjects.create')}>
-                            <Plus className="mr-2 h-4 w-4" />
-                            Tambah Mata Pelajaran
-                        </Link>
-                    </Button>
-                </div>
+                <RoleHeroBanner
+                    badges={
+                        <Badge className="flex items-center gap-1.5 border-0 bg-white/20 text-white backdrop-blur-xs">
+                            <BookOpen className="h-3.5 w-3.5" />
+                            <span>Master Data</span>
+                        </Badge>
+                    }
+                    title="Mata Pelajaran &amp; KKM"
+                    description="Kelola mata pelajaran per unit pendidikan beserta nilai KKM dan riwayat KKM per tahun ajaran."
+                    actions={
+                        <Button
+                            asChild
+                            className="w-full rounded-xl border border-white/25 bg-[#08A9E8] text-white shadow-sm hover:bg-[#0694cc] sm:w-auto"
+                        >
+                            <Link href={route('master-data.subjects.create')}>
+                                <Plus className="mr-2 h-4 w-4" />
+                                Tambah Mata Pelajaran
+                            </Link>
+                        </Button>
+                    }
+                />
 
                 <Card className="rounded-xl border-sky-100 shadow-xs dark:border-sky-900/50">
                     <CardHeader className="pb-4">

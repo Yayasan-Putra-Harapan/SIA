@@ -347,6 +347,18 @@ class ReportCardService
         }
 
         $unit = $reportCard?->educationUnit ?? $student->educationUnit;
+        if ($unit === null) {
+            $unit = $this->mdmRepository->isLiveMode()
+                ? ($this->mdmRepository->findUnit((int) ($student->education_unit_id ?? 0))
+                    ?? $this->mdmRepository->units()->first())
+                : EducationUnit::query()->find($student->education_unit_id);
+        }
+        $unit ??= new EducationUnit([
+            'id' => (int) ($student->education_unit_id ?? 0),
+            'code' => '-',
+            'name' => 'Unit Pendidikan Putra Harapan',
+            'level' => 'sd',
+        ]);
         $classroom = $reportCard?->classroom ?? $student->classroom;
 
         $template = ($reportCard?->report_card_template_id !== null)
@@ -835,6 +847,183 @@ class ReportCardService
             }
 
             return $target->load('templateSubjects.subject');
+        });
+    }
+
+    /**
+     * Pastikan unit pendidikan memiliki template rapor tersimpan di database lokal.
+     */
+    public function ensurePersistedTemplateForUnit(EducationUnit $unit): ReportCardTemplate
+    {
+        $existing = ReportCardTemplate::query()
+            ->with('templateSubjects.subject:id,code,name,default_kkm,is_active')
+            ->where('education_unit_id', $unit->id)
+            ->where('is_active', true)
+            ->orderByDesc('version_number')
+            ->first();
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $level = strtolower((string) $unit->level);
+
+        return ReportCardTemplate::query()->firstOrCreate(
+            [
+                'template_key' => 'unit-' . $unit->id,
+                'is_active' => true,
+            ],
+            [
+                'education_unit_id' => $unit->id,
+                'school_level' => $level,
+                'name' => 'Template Rapor ' . $unit->name,
+                'version_number' => 1,
+                'foundation_name' => 'YAYASAN PENDIDIKAN PUTRA HARAPAN PURWOKERTO',
+                'school_name' => $unit->name,
+                'school_address' => $unit->address ?: 'Jl. Pendidikan Putra Harapan, Purwokerto, Banyumas',
+                'school_phone' => $unit->phone ?: '',
+                'logo_path' => '/images/logo.png',
+                'report_title' => 'LAPORAN HASIL BELAJAR PESERTA DIDIK',
+                'subtitle' => 'Satuan Pendidikan ' . strtoupper($level),
+                'issue_place' => 'Purwokerto',
+                'principal_name' => 'Kepala Sekolah ' . $unit->code,
+                'show_nisn' => true,
+                'show_birth_info' => true,
+                'show_gender' => true,
+                'show_phase' => in_array($level, ['sd', 'smp', 'sma'], true),
+                'show_student_address' => true,
+                'show_predicate' => in_array($level, ['sd', 'smp', 'sma'], true),
+                'show_grade_description' => true,
+                'show_subject_groups' => $level === 'sma',
+                'show_extracurricular' => in_array($level, ['sd', 'smp', 'sma', 'boarding'], true),
+                'show_attendance' => true,
+                'show_homeroom_notes' => true,
+                'show_promotion_decision' => in_array($level, ['sd', 'smp', 'sma'], true),
+                'show_parent_signature' => true,
+                'predicate_rules' => ReportCardTemplate::defaultPredicateRules(),
+            ]
+        )->load('templateSubjects.subject:id,code,name,default_kkm,is_active');
+    }
+
+    /**
+     * Otomatis sinkronkan / perbarui dokumen rapor siswa setelah nilai akademik masuk atau diubah.
+     */
+    public function syncAfterGradeChange(
+        int $studentId,
+        int $academicYearId,
+        int $semesterId,
+        ?User $actor = null,
+        bool $autoPublishWhenReady = false
+    ): ?ReportCard {
+        $isLive = $this->mdmRepository->isLiveMode();
+
+        $student = $isLive
+            ? $this->mdmRepository->findStudent($studentId)
+            : Student::query()->with(['educationUnit', 'classroom.homeroomTeacher', 'guardian'])->find($studentId);
+
+        $academicYear = $isLive
+            ? $this->mdmRepository->findAcademicYear($academicYearId)
+            : AcademicYear::query()->find($academicYearId);
+
+        $semester = $isLive
+            ? $this->mdmRepository->findSemester($semesterId)
+            : Semester::query()->find($semesterId);
+
+        if ($student === null || $academicYear === null || $semester === null) {
+            return null;
+        }
+
+        $unit = $student->educationUnit;
+        $classroom = $student->classroom;
+        if ($unit === null) {
+            return null;
+        }
+
+        $template = $this->ensurePersistedTemplateForUnit($unit);
+        $subjectRows = $this->buildSubjectRows($student, $academicYear->id, $semester->id, $template, $classroom);
+
+        return DB::transaction(function () use (
+            $student,
+            $unit,
+            $classroom,
+            $academicYear,
+            $semester,
+            $template,
+            $subjectRows,
+            $actor,
+            $autoPublishWhenReady
+        ): ReportCard {
+            $reportCard = ReportCard::query()
+                ->where('student_id', $student->id)
+                ->where('academic_year_id', $academicYear->id)
+                ->where('semester_id', $semester->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($reportCard === null) {
+                $reportCard = new ReportCard([
+                    'student_id' => $student->id,
+                    'education_unit_id' => $unit->id,
+                    'classroom_id' => $classroom?->id,
+                    'academic_year_id' => $academicYear->id,
+                    'semester_id' => $semester->id,
+                    'phase_label' => $this->inferDefaultPhaseLabel($student, $classroom),
+                    'homeroom_teacher_name' => $classroom?->homeroomTeacher?->full_name,
+                    'homeroom_notes' => $autoPublishWhenReady
+                        ? 'Menunjukkan perkembangan akademik dan sikap belajar yang baik sepanjang semester.'
+                        : null,
+                    'homeroom_recommendation' => $autoPublishWhenReady
+                        ? 'Pertahankan kedisiplinan dan tingkatkan prestasi pada semester berikutnya.'
+                        : null,
+                    'promotion_status' => $semester->type === 'genap' && in_array(strtolower((string) $unit->level), ['sd', 'smp', 'sma'], true)
+                        ? PromotionDecision::NAIK_KELAS->value
+                        : PromotionDecision::LANJUT_SEMESTER->value,
+                    'status' => ReportCardStatus::BELUM_LENGKAP->value,
+                    'version' => 1,
+                    'created_by' => $actor?->id,
+                ]);
+            }
+
+            $reportCard->education_unit_id = $unit->id;
+            $reportCard->classroom_id = $classroom?->id ?? $reportCard->classroom_id;
+            $reportCard->report_card_template_id = $template->id;
+            $reportCard->template_version = $template->version_number;
+            if (blank($reportCard->homeroom_teacher_name)) {
+                $reportCard->homeroom_teacher_name = $classroom?->homeroomTeacher?->full_name;
+            }
+            if (blank($reportCard->phase_label)) {
+                $reportCard->phase_label = $this->inferDefaultPhaseLabel($student, $classroom);
+            }
+            $reportCard->updated_by = $actor?->id ?? $reportCard->updated_by;
+
+            $completeness = $this->evaluateCompleteness($student, $academicYear->id, $semester->id, $template, $subjectRows, $reportCard);
+            $reportCard->completeness_details = $completeness;
+
+            if ($reportCard->isPublished()) {
+                $reportCard->save();
+                $reportCard->published_snapshot = $this->resolveDocumentPayload($student, $academicYear, $semester, $reportCard, true);
+                $reportCard->save();
+
+                return $reportCard;
+            }
+
+            if ($autoPublishWhenReady && $completeness['is_ready_to_publish']) {
+                $reportCard->status = ReportCardStatus::DITERBITKAN->value;
+                $reportCard->published_at = $reportCard->published_at ?? now();
+                $reportCard->published_by = $actor?->id ?? $reportCard->published_by;
+                $reportCard->save();
+                $reportCard->published_snapshot = $this->resolveDocumentPayload($student, $academicYear, $semester, $reportCard, true);
+                $reportCard->save();
+
+                return $reportCard;
+            }
+
+            $reportCard->status = $completeness['is_ready_to_publish']
+                ? ReportCardStatus::SIAP_DITERBITKAN->value
+                : ReportCardStatus::BELUM_LENGKAP->value;
+            $reportCard->save();
+
+            return $reportCard;
         });
     }
 }

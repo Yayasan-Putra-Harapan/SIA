@@ -13,6 +13,10 @@ use Illuminate\Support\Collection;
 
 class AcademicAttendanceService
 {
+    public function __construct(
+        private readonly ?SiaAttendanceIntegrationService $siaAttendanceService = null
+    ) {}
+
     public function findHoliday(int $educationUnitId, string $date): ?SchoolHoliday
     {
         return SchoolHoliday::query()
@@ -34,6 +38,13 @@ class AcademicAttendanceService
      */
     public function calculateStudentSummary(Student $student, string $periodType, array $periodParams = []): array
     {
+        if ($this->siaAttendanceService?->isConfigured()) {
+            $remoteSummary = $this->siaAttendanceService->fetchStudentSummary($student, $periodType, $periodParams);
+            if ($remoteSummary !== null) {
+                return $remoteSummary;
+            }
+        }
+
         $query = Attendance::query()->where('student_id', $student->id);
         $this->applyPeriodFilter($query, $periodType, $periodParams);
 

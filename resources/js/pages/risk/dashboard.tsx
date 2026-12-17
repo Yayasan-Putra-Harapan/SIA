@@ -337,61 +337,82 @@ export default function RiskDashboard({
                                 : 'Proporsi jumlah siswa kategori Bahaya (Merah), Warning (Kuning), dan Aman (Hijau).'}
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-3">
+                    <CardContent>
                         {unitDistribution.length === 0 ? (
                             <p className="py-4 text-center text-xs text-muted-foreground">
                                 Belum ada hasil grafik pada periode yang dipilih.
                             </p>
                         ) : (
-                            unitDistribution.map((row, idx) => {
-                                const matchingUnit = units.find((u) => u.code === row.unit_code);
-                                return (
-                                    <div
-                                        key={idx}
-                                        onClick={() => {
-                                            if (isFoundationAdmin && matchingUnit) {
-                                                const nextVal =
-                                                    unitFilter === String(matchingUnit.id)
-                                                        ? 'all'
-                                                        : String(matchingUnit.id);
-                                                setUnitFilter(nextVal);
-                                                applyFilter({ education_unit_id: nextVal });
-                                            }
-                                        }}
-                                        className={`space-y-1.5 rounded-xl border border-[#DDF4FF] p-3 text-xs transition ${
-                                            isFoundationAdmin ? 'cursor-pointer hover:bg-[#F4FAFD]' : ''
-                                        }`}
-                                    >
-                                        <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                                            <span className="text-sm font-semibold text-[#12618F]">
-                                                {row.unit_code} — {row.unit_name}
-                                            </span>
-                                            <span className="text-muted-foreground">
-                                                Bahaya: <strong className="text-red-700">{row.tinggi}</strong> • Warning:{' '}
-                                                <strong className="text-amber-700">{row.sedang}</strong> • Aman:{' '}
-                                                <strong className="text-emerald-700">{row.rendah}</strong> (Total {row.total})
-                                            </span>
+                            <div
+                                className={
+                                    unitDistribution.length === 1
+                                        ? 'grid grid-cols-1 gap-3'
+                                        : 'grid grid-cols-1 gap-3 md:grid-cols-3'
+                                }
+                            >
+                                {unitDistribution.map((row, idx) => {
+                                    const matchingUnit = units.find((u) => u.code === row.unit_code);
+                                    const isSelected = matchingUnit && unitFilter === String(matchingUnit.id);
+                                    return (
+                                        <div
+                                            key={idx}
+                                            onClick={() => {
+                                                if (isFoundationAdmin && matchingUnit) {
+                                                    const nextVal =
+                                                        unitFilter === String(matchingUnit.id)
+                                                            ? 'all'
+                                                            : String(matchingUnit.id);
+                                                    setUnitFilter(nextVal);
+                                                    applyFilter({ education_unit_id: nextVal });
+                                                }
+                                            }}
+                                            className={`space-y-2 rounded-xl border p-3.5 text-xs transition ${
+                                                isSelected
+                                                    ? 'border-[#08A9E8] bg-[#F4FAFD] ring-2 ring-[#08A9E8]/20'
+                                                    : 'border-[#DDF4FF]'
+                                            } ${isFoundationAdmin ? 'cursor-pointer hover:bg-[#F4FAFD]' : ''}`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-sm font-bold text-[#12618F]">
+                                                    {row.unit_code}
+                                                </span>
+                                                <Badge variant="outline" className="text-[11px]">
+                                                    {row.total} siswa
+                                                </Badge>
+                                            </div>
+                                            <p className="truncate text-[11px] text-muted-foreground">{row.unit_name}</p>
+                                            <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                                <div
+                                                    className="bg-red-500 transition-all"
+                                                    title={`Bahaya: ${row.tinggi}`}
+                                                    style={{ width: `${row.total ? (row.tinggi / row.total) * 100 : 0}%` }}
+                                                />
+                                                <div
+                                                    className="bg-amber-400 transition-all"
+                                                    title={`Warning: ${row.sedang}`}
+                                                    style={{ width: `${row.total ? (row.sedang / row.total) * 100 : 0}%` }}
+                                                />
+                                                <div
+                                                    className="bg-emerald-500 transition-all"
+                                                    title={`Aman: ${row.rendah}`}
+                                                    style={{ width: `${row.total ? (row.rendah / row.total) * 100 : 0}%` }}
+                                                />
+                                            </div>
+                                            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                                <span>
+                                                    Bahaya: <strong className="text-red-700">{row.tinggi}</strong>
+                                                </span>
+                                                <span>
+                                                    Warning: <strong className="text-amber-700">{row.sedang}</strong>
+                                                </span>
+                                                <span>
+                                                    Aman: <strong className="text-emerald-700">{row.rendah}</strong>
+                                                </span>
+                                            </div>
                                         </div>
-                                        <div className="flex h-4 w-full overflow-hidden rounded-full bg-slate-100">
-                                            <div
-                                                className="bg-red-500 transition-all"
-                                                title={`Bahaya: ${row.tinggi}`}
-                                                style={{ width: `${row.total ? (row.tinggi / row.total) * 100 : 0}%` }}
-                                            />
-                                            <div
-                                                className="bg-amber-400 transition-all"
-                                                title={`Warning: ${row.sedang}`}
-                                                style={{ width: `${row.total ? (row.sedang / row.total) * 100 : 0}%` }}
-                                            />
-                                            <div
-                                                className="bg-emerald-500 transition-all"
-                                                title={`Aman: ${row.rendah}`}
-                                                style={{ width: `${row.total ? (row.rendah / row.total) * 100 : 0}%` }}
-                                            />
-                                        </div>
-                                    </div>
-                                );
-                            })
+                                    );
+                                })}
+                            </div>
                         )}
                     </CardContent>
                 </Card>
@@ -448,14 +469,15 @@ export default function RiskDashboard({
                             <th className="w-24 border border-slate-400 px-2 py-1.5">Kelas</th>
                             <th className="w-20 border border-slate-400 px-2 py-1.5 text-center">Status</th>
                             <th className="border border-slate-400 px-2 py-1.5">
-                                Alasan &amp; Rincian Kriteria (Rata-rata, Penurunan, &lt; KKM, Presensi)
+                                Rincian Akademik &amp; Alasan
                             </th>
+                            <th className="w-56 border border-slate-400 px-2 py-1.5">Tindakan Preventif</th>
                         </tr>
                     </thead>
                     <tbody>
                         {printableRows.length === 0 ? (
                             <tr>
-                                <td colSpan={5} className="border border-slate-400 px-3 py-4 text-center text-slate-500">
+                                <td colSpan={6} className="border border-slate-400 px-3 py-4 text-center text-slate-500">
                                     Belum ada data analisis risiko pada periode ini.
                                 </td>
                             </tr>
@@ -508,6 +530,18 @@ export default function RiskDashboard({
                                             <div className="text-[11px] leading-snug text-slate-700">
                                                 {row.reason_text || '-'}
                                             </div>
+                                        </td>
+                                        <td className="border border-slate-400 px-2 py-1.5 align-top text-[11px] leading-snug text-slate-800">
+                                            {row.preventive_action ? (
+                                                <>
+                                                    <div className="font-semibold text-[#12618F]">
+                                                        {row.preventive_action.priority}
+                                                    </div>
+                                                    <div>{row.preventive_action.summary}</div>
+                                                </>
+                                            ) : (
+                                                '-'
+                                            )}
                                         </td>
                                     </tr>
                                 );

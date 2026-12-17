@@ -546,7 +546,7 @@ export default function ReportCardsIndex({
                             </Table>
                         )}
 
-                        <PaginationBar links={rows.links} from={rows.from} to={rows.to} total={rows.total} />
+                        <PaginationBar data={rows} />
                     </CardContent>
                 </Card>
             </div>

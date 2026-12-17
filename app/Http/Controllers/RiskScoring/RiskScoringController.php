@@ -54,6 +54,7 @@ class RiskScoringController extends Controller
                 'classroom:id,name,academic_year',
                 'academicYear:id,name',
                 'semester:id,type,name',
+                'run:id,normalization_snapshot',
             ])
             ->where('is_current', true);
 

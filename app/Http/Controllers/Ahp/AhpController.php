@@ -13,6 +13,7 @@ use App\Models\AhpPairwiseComparison;
 use App\Models\AhpPriorityWeight;
 use App\Services\AhpCalculationService;
 use App\Services\AhpWeightResolverService;
+use App\Services\RiskScoringService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,8 @@ class AhpController extends Controller
 {
     public function __construct(
         private readonly AhpCalculationService $calculationService,
-        private readonly AhpWeightResolverService $weightResolverService
+        private readonly AhpWeightResolverService $weightResolverService,
+        private readonly RiskScoringService $riskScoringService
     ) {}
 
     public function index(Request $request): Response
@@ -51,6 +53,7 @@ class AhpController extends Controller
             'criteria' => $criteria,
             'evaluators' => $evaluators,
             'riskScoringStatus' => $this->weightResolverService->getStatusForRiskScoring(),
+            'normalizationConfig' => $this->riskScoringService->resolveActiveNormalizationConfig(),
             'canManage' => $isFoundationAdmin,
         ]);
     }
