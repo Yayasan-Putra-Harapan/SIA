@@ -156,7 +156,7 @@ export default function AhpIndex({
                 />
 
                 {/* Ringkasan Bobot Aktif + Tab Navigasi Horizontal */}
-                <div className="flex flex-col gap-3 rounded-2xl border border-[#DDF4FF] bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between dark:border-sky-900/60 dark:bg-slate-900">
+                <div className="flex flex-col gap-3 rounded-2xl border border-[#DDF4FF] bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between dark:border-slate-800 dark:bg-slate-900">
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
                             type="button"
@@ -165,8 +165,8 @@ export default function AhpIndex({
                             onClick={() => setActiveTab('evaluators')}
                             className={`rounded-xl text-xs ${
                                 activeTab === 'evaluators'
-                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A]'
-                                    : 'border-[#DDF4FF] text-[#12618F]'
+                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A] dark:bg-sky-700'
+                                    : 'border-[#DDF4FF] text-[#12618F] dark:border-slate-700 dark:text-sky-300'
                             }`}
                         >
                             <Users className="mr-1.5 h-3.5 w-3.5" />
@@ -179,8 +179,8 @@ export default function AhpIndex({
                             onClick={() => setActiveTab('criteria')}
                             className={`rounded-xl text-xs ${
                                 activeTab === 'criteria'
-                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A]'
-                                    : 'border-[#DDF4FF] text-[#12618F]'
+                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A] dark:bg-sky-700'
+                                    : 'border-[#DDF4FF] text-[#12618F] dark:border-slate-700 dark:text-sky-300'
                             }`}
                         >
                             <Layers className="mr-1.5 h-3.5 w-3.5" />
@@ -193,8 +193,8 @@ export default function AhpIndex({
                             onClick={() => setActiveTab('categories')}
                             className={`rounded-xl text-xs ${
                                 activeTab === 'categories'
-                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A]'
-                                    : 'border-[#DDF4FF] text-[#12618F]'
+                                    ? 'bg-[#12618F] text-white hover:bg-[#0F2D4A] dark:bg-sky-700'
+                                    : 'border-[#DDF4FF] text-[#12618F] dark:border-slate-700 dark:text-sky-300'
                             }`}
                         >
                             <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
@@ -205,18 +205,22 @@ export default function AhpIndex({
                     <div className="flex flex-wrap items-center gap-2">
                         {riskScoringStatus.ready && activeWeights ? (
                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                                <Badge className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-50">
+                                <Badge className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                                     <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
                                     Bobot Aktif:
                                 </Badge>
                                 {(['C1', 'C2', 'C3', 'C4'] as const).map((code) => (
-                                    <Badge key={code} variant="outline" className="bg-[#F4FAFD] font-mono text-[#12618F]">
+                                    <Badge
+                                        key={code}
+                                        variant="outline"
+                                        className="bg-[#F4FAFD] font-mono text-[#12618F] dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300"
+                                    >
                                         {code}: {((activeWeights[code] ?? 0) * 100).toFixed(1)}%
                                     </Badge>
                                 ))}
                             </div>
                         ) : (
-                            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+                            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                                 Bobot AHP Belum Disahkan
                             </Badge>
                         )}
@@ -264,15 +268,15 @@ export default function AhpIndex({
 
                                     <CardContent className="space-y-3 pt-4 text-sm">
                                         {assessment ? (
-                                            <div className="space-y-1.5 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3">
+                                            <div className="space-y-1.5 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] p-3 dark:border-slate-800 dark:bg-slate-800/70">
                                                 {(assessment.priority_weights ?? []).map((pw) => {
                                                     const crit = criteria.find((c) => c.code === pw.criterion_code);
                                                     return (
                                                         <div key={pw.criterion_code} className="flex items-center justify-between gap-2 text-xs">
-                                                            <span className="truncate font-medium text-[#12618F]">
+                                                            <span className="truncate font-medium text-[#12618F] dark:text-sky-300">
                                                                 {pw.criterion_code} — {crit?.name ?? pw.criterion_code}
                                                             </span>
-                                                            <span className="shrink-0 font-mono font-semibold text-[#0F2D4A]">
+                                                            <span className="shrink-0 font-mono font-semibold text-[#0F2D4A] dark:text-slate-100">
                                                                 {pw.percentage.toFixed(1)}%
                                                             </span>
                                                         </div>
@@ -280,7 +284,7 @@ export default function AhpIndex({
                                                 })}
                                             </div>
                                         ) : (
-                                            <div className="rounded-lg border border-dashed border-[#DDF4FF] bg-[#F4FAFD] p-4 text-center text-xs text-muted-foreground">
+                                            <div className="rounded-lg border border-dashed border-[#DDF4FF] bg-[#F4FAFD] p-4 text-center text-xs text-muted-foreground dark:border-slate-700 dark:bg-slate-800/50">
                                                 Belum ada penilaian yang diisi.
                                             </div>
                                         )}

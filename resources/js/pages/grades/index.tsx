@@ -90,10 +90,23 @@ export default function GradesIndex({
     const [yearFilter, setYearFilter] = useState(filters.academic_year_id || 'all');
     const [semesterFilter, setSemesterFilter] = useState(filters.semester_id || 'all');
     const [passStatus, setPassStatus] = useState(filters.pass_status || 'all');
-    const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+    const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>(() =>
+        Object.fromEntries(studentGroups.slice(0, 2).map((group) => [group.group_key, true])),
+    );
 
     const toggleExpand = (key: string) => {
         setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    const allExpanded =
+        studentGroups.length > 0 && studentGroups.every((group) => Boolean(expandedKeys[group.group_key]));
+
+    const toggleAllExpanded = () => {
+        if (allExpanded) {
+            setExpandedKeys({});
+            return;
+        }
+        setExpandedKeys(Object.fromEntries(studentGroups.map((group) => [group.group_key, true])));
     };
 
     const buildParams = (overrides: Record<string, string | undefined> = {}) => {
@@ -197,10 +210,29 @@ export default function GradesIndex({
                     }
                 />
 
-                <Card>
+                <Card className="border-[#DDF4FF] bg-white dark:border-slate-800 dark:bg-slate-900">
                     <CardHeader className="pb-4">
-                        <CardTitle className="text-lg">Daftar Nilai per Siswa ({studentGroups.length} Siswa)</CardTitle>
-                        <CardDescription>Klik salah satu baris siswa untuk membuka rincian nilai tiap mata pelajaran.</CardDescription>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <CardTitle className="text-lg text-[#0F2D4A] dark:text-slate-100">
+                                    Daftar Nilai per Siswa ({studentGroups.length} Siswa)
+                                </CardTitle>
+                                <CardDescription>
+                                    Klik nama siswa atau tombol Buka Semua untuk melihat nilai tiap mata pelajaran.
+                                </CardDescription>
+                            </div>
+                            {studentGroups.length > 0 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={toggleAllExpanded}
+                                    className="rounded-lg border-[#DDF4FF] text-[#12618F] hover:bg-[#F4FAFD] dark:border-slate-700 dark:text-sky-300 dark:hover:bg-slate-800 print:hidden"
+                                >
+                                    {allExpanded ? 'Tutup Semua' : 'Buka Semua'}
+                                </Button>
+                            )}
+                        </div>
 
                         <form onSubmit={handleSearch} className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4 print:hidden">
                             <div className="relative md:col-span-2">
@@ -339,16 +371,16 @@ export default function GradesIndex({
                                             <button
                                                 type="button"
                                                 onClick={() => toggleExpand(group.group_key)}
-                                                className="flex w-full flex-wrap items-center justify-between gap-2 bg-[#F4FAFD]/70 px-4 py-3 text-left transition hover:bg-[#DDF4FF]/40"
+                                                className="flex w-full flex-wrap items-center justify-between gap-2 bg-[#F4FAFD]/80 px-4 py-3 text-left transition hover:bg-[#DDF4FF]/50 dark:bg-slate-900/70 dark:hover:bg-slate-800/80"
                                             >
                                                 <div className="flex items-center gap-2.5">
                                                     {isOpen ? (
                                                         <ChevronDown className="h-4 w-4 shrink-0 text-[#08A9E8] print:hidden" />
                                                     ) : (
-                                                        <ChevronRight className="h-4 w-4 shrink-0 text-[#12618F] print:hidden" />
+                                                        <ChevronRight className="h-4 w-4 shrink-0 text-[#12618F] dark:text-sky-300 print:hidden" />
                                                     )}
                                                     <div>
-                                                        <p className="text-sm font-semibold text-[#12618F]">
+                                                        <p className="text-sm font-semibold text-[#12618F] dark:text-sky-200">
                                                             {group.student_name}{' '}
                                                             <span className="font-mono text-xs font-normal text-muted-foreground">
                                                                 (NIS: {group.nis})

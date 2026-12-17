@@ -319,9 +319,11 @@ export default function AdminYayasanDashboard({
 
                 {/* Akademik, Distribusi Siswa, & Risk Scoring */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs">
+                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         <CardHeader>
-                            <CardTitle className="text-base text-[#12618F]">Siswa Aktif per Jenjang</CardTitle>
+                            <CardTitle className="text-base text-[#12618F] dark:text-sky-300">
+                                Siswa Aktif per Jenjang
+                            </CardTitle>
                             <CardDescription>Cakupan enam jenjang pendidikan yayasan</CardDescription>
                         </CardHeader>
                         <CardContent>
@@ -335,19 +337,24 @@ export default function AdminYayasanDashboard({
                         </CardContent>
                     </Card>
 
-                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs">
-                        <CardHeader>
-                            <CardTitle className="text-base text-[#12618F]">
-                                Ringkasan Nilai &amp; Kehadiran
-                            </CardTitle>
-                            <CardDescription>
-                                Periode {overview.active_year_name} ({overview.active_semester_name})
-                            </CardDescription>
+                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+                            <div>
+                                <CardTitle className="text-base text-[#12618F] dark:text-sky-300">
+                                    Ringkasan Nilai &amp; Kehadiran
+                                </CardTitle>
+                                <CardDescription>
+                                    Periode {overview.active_year_name} ({overview.active_semester_name})
+                                </CardDescription>
+                            </div>
+                            <Button asChild size="sm" variant="ghost" className="h-8 px-2 text-xs text-[#08A9E8]">
+                                <Link href={route('grades.index')}>Lihat Nilai</Link>
+                            </Button>
                         </CardHeader>
                         <CardContent className="space-y-4 text-sm">
-                            <div className="rounded-xl bg-[#F4FAFD] p-3.5">
+                            <div className="rounded-xl bg-[#F4FAFD] p-3.5 dark:bg-slate-800/70">
                                 <p className="text-xs text-muted-foreground">Rata-rata Nilai Akademik</p>
-                                <p className="text-2xl font-bold text-[#12618F]">
+                                <p className="text-2xl font-bold text-[#12618F] dark:text-sky-300">
                                     {academicSummary.grades.average_score !== null
                                         ? academicSummary.grades.average_score
                                         : 'Belum Tersedia'}
@@ -360,7 +367,7 @@ export default function AdminYayasanDashboard({
                                 </p>
                             </div>
 
-                            <div className="rounded-xl bg-[#F4FAFD] p-3.5">
+                            <div className="rounded-xl bg-[#F4FAFD] p-3.5 dark:bg-slate-800/70">
                                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                                     <CalendarCheck2 className="h-3.5 w-3.5 text-[#08A9E8]" /> Tingkat Kehadiran Valid
                                 </p>
@@ -376,9 +383,9 @@ export default function AdminYayasanDashboard({
                         </CardContent>
                     </Card>
 
-                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs">
+                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         <CardHeader>
-                            <CardTitle className="text-base text-[#12618F]">
+                            <CardTitle className="text-base text-[#12618F] dark:text-sky-300">
                                 Distribusi Risk Scoring (SD, SMP, SMA)
                             </CardTitle>
                             <CardDescription>
@@ -396,6 +403,67 @@ export default function AdminYayasanDashboard({
                     </Card>
                 </div>
 
+                {/* Status Pembobotan AHP & 3 Kepala Sekolah */}
+                <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <CardTitle className="text-base text-[#12618F] dark:text-sky-300">
+                                Kriteria &amp; Pembobotan AHP (3 Kepala Sekolah)
+                            </CardTitle>
+                            <CardDescription>{ahpSummary.final_status.message}</CardDescription>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Badge
+                                className={
+                                    ahpSummary.final_status.ready
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-amber-500 text-white'
+                                }
+                            >
+                                {ahpSummary.final_status.ready ? 'Bobot AHP Aktif' : 'Menunggu Penetapan'}
+                            </Badge>
+                            <Button
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                className="rounded-lg border-[#DDF4FF] text-[#12618F] dark:border-slate-700 dark:text-sky-300"
+                            >
+                                <Link href={route('ahp.index')}>Kelola Kriteria &amp; AHP</Link>
+                            </Button>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        {ahpSummary.evaluators.map((ev) => (
+                            <div
+                                key={ev.id}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD]/70 px-3.5 py-2.5 text-sm dark:border-slate-800 dark:bg-slate-800/60"
+                            >
+                                <div className="min-w-0">
+                                    <p className="truncate font-semibold text-[#0F2D4A] dark:text-slate-100">
+                                        {ev.title}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                        Jenjang {ev.school_level.toUpperCase()}
+                                        {ev.consistency_ratio !== null
+                                            ? ` • CR: ${Number(ev.consistency_ratio).toFixed(4)}`
+                                            : ''}
+                                    </p>
+                                </div>
+                                <Badge
+                                    variant="outline"
+                                    className={
+                                        ev.has_assessment && ev.is_consistent
+                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                            : 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    }
+                                >
+                                    {ev.has_assessment ? (ev.is_consistent ? 'Konsisten' : 'Perlu Revisi') : 'Belum Diisi'}
+                                </Badge>
+                            </div>
+                        ))}
+                    </CardContent>
+                </Card>
+
                 {/* Pemantauan Otomatis Bahaya & Warning per Kelas */}
                 <ClassRiskAlertsPanel
                     groups={classRiskAlerts}
@@ -405,9 +473,9 @@ export default function AdminYayasanDashboard({
                 />
 
                 <div className="grid grid-cols-1 gap-6">
-                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs">
+                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         <CardHeader>
-                            <CardTitle className="text-base text-[#12618F]">
+                            <CardTitle className="text-base text-[#12618F] dark:text-sky-300">
                                 Distribusi Siswa per Kelas (Top 12)
                             </CardTitle>
                         </CardHeader>

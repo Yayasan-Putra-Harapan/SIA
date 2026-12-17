@@ -42,5 +42,15 @@ export function useAppearance() {
         return () => mediaQuery.removeEventListener('change', handleSystemThemeChange);
     }, []);
 
-    return { appearance, updateAppearance };
+    const isDark =
+        appearance === 'dark' ||
+        (appearance === 'system' &&
+            typeof window !== 'undefined' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+    const toggleAppearance = () => {
+        updateAppearance(isDark ? 'light' : 'dark');
+    };
+
+    return { appearance, isDark, updateAppearance, toggleAppearance };
 }

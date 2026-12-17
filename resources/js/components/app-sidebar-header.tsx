@@ -3,16 +3,18 @@ import { RealtimeClock } from '@/components/realtime-clock';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { useAppearance } from '@/hooks/use-appearance';
 import { type BreadcrumbItem as BreadcrumbItemType, type SharedData } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
-import { LogOut, UserCog } from 'lucide-react';
+import { LogOut, Moon, Sun, UserCog } from 'lucide-react';
 
 export function AppSidebarHeader({ breadcrumbs = [] }: { breadcrumbs?: BreadcrumbItemType[] }) {
     const { auth } = usePage<SharedData>().props;
     const user = auth.user;
+    const { isDark, toggleAppearance } = useAppearance();
 
     return (
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[#DDF4FF] bg-white/85 px-3 backdrop-blur-md transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-13 sm:gap-3 sm:px-5 md:rounded-t-2xl md:px-6 dark:border-sky-900/50 dark:bg-slate-950/85 print:hidden">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[#DDF4FF] bg-white/95 px-3 backdrop-blur-md transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-13 sm:gap-3 sm:px-5 md:rounded-t-2xl md:px-6 dark:border-slate-800 dark:bg-slate-950/95 print:hidden">
             <div className="flex min-w-0 flex-1 items-center gap-2">
                 <SidebarTrigger className="-ml-1 shrink-0 text-[#12618F] hover:bg-[#DDF4FF]/60 dark:text-sky-300" />
                 <div className="min-w-0 flex-1 overflow-hidden">
@@ -23,6 +25,17 @@ export function AppSidebarHeader({ breadcrumbs = [] }: { breadcrumbs?: Breadcrum
             {user && (
                 <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                     <RealtimeClock variant="header" />
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={toggleAppearance}
+                        title={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+                        aria-label={isDark ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+                        className="h-9 w-9 rounded-xl border border-[#DDF4FF] bg-[#F4FAFD] text-[#12618F] transition-colors hover:bg-[#DDF4FF] dark:border-slate-700 dark:bg-slate-800/90 dark:text-amber-300 dark:hover:bg-slate-800"
+                    >
+                        {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                    </Button>
                     <div className="hidden items-center gap-2.5 text-right md:flex">
                         <div className="leading-tight">
                             <p className="max-w-[180px] truncate text-sm font-semibold text-[#0F2D4A] dark:text-slate-100">

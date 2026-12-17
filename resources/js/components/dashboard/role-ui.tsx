@@ -17,26 +17,17 @@ export function RoleHeroBanner({ badges, title, description, actions, className 
     return (
         <section
             className={cn(
-                'relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A3A5C] via-[#12618F] to-[#08A9E8] p-5 text-white shadow-[0_12px_32px_rgba(18,97,143,0.18)] sm:p-6 md:p-7',
+                'relative overflow-hidden rounded-2xl border border-[#12618F]/30 border-l-4 border-l-[#08A9E8] bg-[#0F2D4A] p-4 text-white shadow-sm sm:p-5 md:px-6 md:py-5 dark:border-slate-800 dark:border-l-[#08A9E8] dark:bg-slate-900',
                 className,
             )}
         >
-            <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-16 -right-12 h-48 w-48 rounded-full bg-white/10 blur-2xl"
-            />
-            <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -bottom-20 left-1/3 h-44 w-44 rounded-full bg-[#38C6FF]/20 blur-2xl"
-            />
-
-            <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-                <div className="min-w-0 space-y-2">
+            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                <div className="min-w-0 space-y-1.5">
                     {badges && <div className="flex flex-wrap items-center gap-2">{badges}</div>}
-                    <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-[26px]">
+                    <h1 className="text-lg font-bold tracking-tight text-white sm:text-xl lg:text-2xl">
                         {title}
                     </h1>
-                    <p className="max-w-2xl text-sm leading-relaxed text-sky-100/90">{description}</p>
+                    <p className="max-w-2xl text-xs leading-relaxed text-sky-100/85 sm:text-sm">{description}</p>
                 </div>
 
                 {actions && <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap lg:shrink-0">{actions}</div>}
@@ -86,7 +77,7 @@ export function KpiStatCard({ label, value, hint, icon: Icon, tone = 'navy', cla
     return (
         <div
             className={cn(
-                'group flex flex-col justify-between rounded-2xl border border-[#DDF4FF] bg-white p-4 shadow-[0_1px_2px_rgba(15,45,74,0.04),0_8px_20px_rgba(8,169,232,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#08A9E8]/40 hover:shadow-[0_10px_24px_rgba(8,169,232,0.09)] dark:border-sky-900/50 dark:bg-slate-900',
+                'flex flex-col justify-between rounded-xl border border-[#DDF4FF] bg-white p-4 shadow-xs transition-colors hover:border-[#08A9E8]/50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-700',
                 className,
             )}
         >

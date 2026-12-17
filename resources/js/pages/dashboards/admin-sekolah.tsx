@@ -193,14 +193,16 @@ export default function AdminSekolahDashboard({
                 </div>
 
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs">
+                    <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                         <CardHeader>
-                            <CardTitle className="text-base text-[#12618F]">Nilai &amp; Absensi Unit</CardTitle>
+                            <CardTitle className="text-base text-[#12618F] dark:text-sky-300">
+                                Nilai &amp; Absensi Unit
+                            </CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <div className="rounded-xl bg-[#F4FAFD] p-3.5">
+                            <div className="rounded-xl bg-[#F4FAFD] p-3.5 dark:bg-slate-800/70">
                                 <p className="text-xs text-muted-foreground">Rata-rata Nilai Unit</p>
-                                <p className="text-2xl font-bold text-[#12618F]">
+                                <p className="text-2xl font-bold text-[#12618F] dark:text-sky-300">
                                     {academicSummary?.grades.average_score !== null &&
                                     academicSummary?.grades.average_score !== undefined
                                         ? academicSummary.grades.average_score
@@ -215,7 +217,7 @@ export default function AdminSekolahDashboard({
                                 </p>
                             </div>
 
-                            <div className="rounded-xl bg-[#F4FAFD] p-3.5">
+                            <div className="rounded-xl bg-[#F4FAFD] p-3.5 dark:bg-slate-800/70">
                                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                                     <CalendarCheck2 className="h-3.5 w-3.5 text-[#08A9E8]" /> Tingkat Kehadiran Unit
                                 </p>
