@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    'sso' => [
+        'enabled' => (bool) env('SSO_ENABLED', true),
+        'base_url' => rtrim((string) env('SSO_BASE_URL', 'https://sso.putraharapan.my.id'), '/'),
+        'internal_url' => env('SSO_INTERNAL_URL') ? rtrim((string) env('SSO_INTERNAL_URL'), '/') : null,
+        'client_id' => env('SSO_CLIENT_ID'),
+        'client_secret' => env('SSO_CLIENT_SECRET'),
+        'redirect' => env('SSO_REDIRECT_URI') ?: (rtrim((string) env('APP_URL', 'http://localhost'), '/') . '/auth/callback'),
+        'scope' => env('SSO_SCOPE', 'openid profile email mdm'),
+        'rp_logout' => (bool) env('SSO_RP_LOGOUT', true),
+        'timeout' => (int) env('SSO_TIMEOUT', 15),
+    ],
+
 ];

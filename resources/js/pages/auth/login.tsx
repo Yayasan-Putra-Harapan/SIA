@@ -5,15 +5,22 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Head, useForm } from '@inertiajs/react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck, User } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, LoaderCircle, Lock, ShieldCheck, User } from 'lucide-react';
 import { FormEventHandler, useEffect, useState } from 'react';
 
 interface LoginProps {
     status?: string;
+    error?: string;
     canResetPassword: boolean;
+    sso?: {
+        enabled: boolean;
+        configured: boolean;
+        redirectUrl: string;
+        portalUrl: string;
+    };
 }
 
-export default function Login({ status }: LoginProps) {
+export default function Login({ status, error, sso }: LoginProps) {
     const [showPassword, setShowPassword] = useState(false);
     const [mounted, setMounted] = useState(false);
 
@@ -177,12 +184,45 @@ export default function Login({ status }: LoginProps) {
                                 </div>
                             )}
 
-                            {(errors.login || errors.password) && (
+                            {(errors.login || errors.password || error) && (
                                 <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs text-rose-700">
                                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                                     <div className="space-y-0.5">
                                         <p className="font-semibold">Autentikasi Gagal</p>
-                                        <p>{errors.login || errors.password}</p>
+                                        <p>{errors.login || errors.password || error}</p>
+                                    </div>
+                                </div>
+                            )}
+
+                            {sso?.enabled && (
+                                <div className="mb-5 space-y-3">
+                                    <Button
+                                        asChild
+                                        className="h-11 w-full rounded-xl bg-[#12618F] text-sm font-semibold text-white shadow-md shadow-[#12618F]/20 transition-all duration-200 hover:bg-[#0A3A5C]"
+                                    >
+                                        <a href={sso.redirectUrl}>
+                                            <KeyRound className="mr-2 h-4 w-4" />
+                                            <span>Masuk dengan SSO Yayasan</span>
+                                            <ArrowRight className="ml-2 h-4 w-4" />
+                                        </a>
+                                    </Button>
+
+                                    {!sso.configured && (
+                                        <p className="rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+                                            Client ID/Secret SSO belum terisi pada <code>.env</code>. Daftarkan aplikasi ini
+                                            di Portal SSO Yayasan untuk mengaktifkan login sekali klik.
+                                        </p>
+                                    )}
+
+                                    <div className="relative py-1">
+                                        <div className="absolute inset-0 flex items-center">
+                                            <span className="w-full border-t border-[#DDF4FF]" />
+                                        </div>
+                                        <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                                            <span className="bg-white px-3 text-[#5B738B]">
+                                                Atau masuk dengan kredensial
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
                             )}

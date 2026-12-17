@@ -18,12 +18,17 @@ use Tests\TestCase;
 
 class MdmStatelessCrudTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase {
+        beginDatabaseTransaction as traitBeginDatabaseTransaction;
+    }
 
-    protected function beforeRefreshingDatabase(): void
+    public function beginDatabaseTransaction(): void
     {
-        config()->set('database.connections.sqlite.foreign_key_constraints', false);
-        DB::purge('sqlite');
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement('PRAGMA foreign_keys = OFF');
+        }
+
+        $this->traitBeginDatabaseTransaction();
     }
 
     protected function setUp(): void

@@ -30,6 +30,17 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->respond(function (Response $response, \Throwable $e, Request $request) {
+            if ($response->getStatusCode() === 419) {
+                if ($request->is('logout')) {
+                    return redirect()->route('login', [], 303)
+                        ->with('status', 'Sesi Anda telah berakhir. Silakan masuk kembali.');
+                }
+
+                return redirect()->back(303, fallback: route('login'))->with([
+                    'error' => 'Sesi halaman telah kedaluwarsa. Halaman dimuat ulang otomatis, silakan coba kembali.',
+                ]);
+            }
+
             if ($response->getStatusCode() === 403 && ! $request->expectsJson()) {
                 return Inertia::render('errors/forbidden', [
                     'status' => 403,
