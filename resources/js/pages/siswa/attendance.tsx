@@ -1,8 +1,16 @@
 import { AttendanceStatusBadge } from '@/components/attendance/attendance-status-badge';
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -10,18 +18,29 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem } from '@/types';
 import { Head, router } from '@inertiajs/react';
-import { CalendarCheck2, Printer } from 'lucide-react';
+import { CalendarCheck2, Eye, Printer } from 'lucide-react';
 import { useState } from 'react';
 
-interface AttendanceRecordRow {
+interface MonthlyRecordItem {
     id: number;
     attendance_date: string;
     status: string;
     notes: string | null;
-    classroom?: { name: string };
-    academic_year?: { name: string };
-    semester?: { name: string };
-    recorded_by_user?: { name: string } | null;
+    classroom_name: string;
+    recorded_by_name: string;
+}
+
+interface MonthlySummary {
+    month_key: string;
+    month_label: string;
+    hadir_count: number;
+    sakit_count: number;
+    izin_count: number;
+    alpa_count: number;
+    absent_count: number;
+    valid_days_count: number;
+    attendance_percentage: number | null;
+    records: MonthlyRecordItem[];
 }
 
 interface SiswaAttendanceProps {
@@ -52,7 +71,7 @@ interface SiswaAttendanceProps {
         attendance_percentage: number | null;
         has_data: boolean;
     } | null;
-    records: AttendanceRecordRow[];
+    monthlySummaries?: MonthlySummary[];
 }
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -73,13 +92,15 @@ export default function SiswaAttendance({
     academicYears,
     selection,
     summary,
-    records,
+    monthlySummaries = [],
 }: SiswaAttendanceProps) {
     const [yearId, setYearId] = useState(selection.academic_year_id ? String(selection.academic_year_id) : '');
     const [semesterId, setSemesterId] = useState(selection.semester_id ? String(selection.semester_id) : '');
     const [periodType, setPeriodType] = useState(selection.period_type || 'semester');
     const [date, setDate] = useState(selection.date || '');
     const [month, setMonth] = useState(selection.month || '');
+    const [activeMonth, setActiveMonth] = useState<MonthlySummary | null>(null);
+    const monthPagination = useClientPagination(monthlySummaries, 12);
 
     const semesters = academicYears.find((y) => String(y.id) === yearId)?.semesters ?? [];
 
@@ -294,13 +315,20 @@ export default function SiswaAttendance({
 
                 <Card className="rounded-xl border-sky-100 shadow-xs dark:border-sky-900/50">
                     <CardHeader className="pb-3">
-                        <div className="flex items-center justify-between">
-                            <CardTitle className="text-base">Riwayat Kehadiran ({records.length} hari)</CardTitle>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <CardTitle className="text-base">
+                                    Rekap Kehadiran Per Bulan ({monthlySummaries.length} bulan)
+                                </CardTitle>
+                                <CardDescription>
+                                    Klik tombol <strong>Preview Rincian</strong> pada bulan yang diinginkan untuk melihat catatan harian.
+                                </CardDescription>
+                            </div>
                             <Badge variant="outline">Hanya Baca</Badge>
                         </div>
                     </CardHeader>
                     <CardContent>
-                        {records.length === 0 ? (
+                        {monthlySummaries.length === 0 ? (
                             <div className="rounded-xl border border-dashed border-sky-200 bg-sky-50/40 p-8 text-center text-sm text-muted-foreground">
                                 Belum ada catatan absensi pada periode yang dipilih.
                             </div>
@@ -309,24 +337,115 @@ export default function SiswaAttendance({
                                 <Table>
                                     <TableHeader>
                                         <TableRow className="bg-sky-50/60 dark:bg-slate-900/60">
+                                            <TableHead className="w-12 text-center">No.</TableHead>
+                                            <TableHead>Bulan</TableHead>
+                                            <TableHead className="text-center">Hadir</TableHead>
+                                            <TableHead className="text-center">Tidak Hadir (S / I / A)</TableHead>
+                                            <TableHead className="text-center">Total Hari Valid</TableHead>
+                                            <TableHead className="text-center">Persentase Hadir</TableHead>
+                                            <TableHead className="text-right">Aksi</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {monthPagination.pageItems.map((item, idx) => (
+                                            <TableRow key={item.month_key}>
+                                                <TableCell className="text-center">
+                                                    {(monthPagination.page - 1) * monthPagination.pageSize + idx + 1}
+                                                </TableCell>
+                                                <TableCell className="font-semibold text-[#0F2D4A] dark:text-slate-100">
+                                                    {item.month_label}
+                                                </TableCell>
+                                                <TableCell className="text-center">
+                                                    <Badge className="bg-emerald-600 text-white">
+                                                        {item.hadir_count} hari
+                                                    </Badge>
+                                                </TableCell>
+                                                <TableCell className="text-center text-xs">
+                                                    <span className="font-semibold text-rose-600">
+                                                        {item.absent_count} hari
+                                                    </span>{' '}
+                                                    <span className="text-muted-foreground">
+                                                        (S:{item.sakit_count} / I:{item.izin_count} / A:{item.alpa_count})
+                                                    </span>
+                                                </TableCell>
+                                                <TableCell className="text-center">{item.valid_days_count} hari</TableCell>
+                                                <TableCell className="text-center font-semibold text-[#12618F] dark:text-sky-300">
+                                                    {item.attendance_percentage !== null
+                                                        ? `${item.attendance_percentage}%`
+                                                        : 'Belum Tersedia'}
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="border-[#08A9E8]/50 text-[#12618F] hover:bg-[#F4FAFD]"
+                                                        onClick={() => setActiveMonth(item)}
+                                                    >
+                                                        <Eye className="mr-1.5 h-3.5 w-3.5" />
+                                                        Preview Rincian
+                                                    </Button>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                                <ClientPagination
+                                    page={monthPagination.page}
+                                    totalPages={monthPagination.totalPages}
+                                    totalItems={monthPagination.totalItems}
+                                    startItem={monthPagination.startItem}
+                                    endItem={monthPagination.endItem}
+                                    pageSize={monthPagination.pageSize}
+                                    onPageChange={monthPagination.setPage}
+                                    onPageSizeChange={monthPagination.setPageSize}
+                                    unitLabel="bulan"
+                                />
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+            </div>
+
+            <Dialog open={activeMonth !== null} onOpenChange={(open) => !open && setActiveMonth(null)}>
+                <DialogContent className="max-h-[88vh] max-w-3xl overflow-y-auto">
+                    {activeMonth && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle className="flex flex-wrap items-center gap-2 text-lg">
+                                    <span>Rincian Kehadiran — {activeMonth.month_label}</span>
+                                    <Badge className="bg-[#08A9E8] text-white">
+                                        {activeMonth.attendance_percentage !== null
+                                            ? `${activeMonth.attendance_percentage}% Hadir`
+                                            : 'Belum Tersedia'}
+                                    </Badge>
+                                </DialogTitle>
+                                <DialogDescription>
+                                    Hadir: <strong>{activeMonth.hadir_count}</strong> • Sakit:{' '}
+                                    <strong>{activeMonth.sakit_count}</strong> • Izin:{' '}
+                                    <strong>{activeMonth.izin_count}</strong> • Alpa:{' '}
+                                    <strong>{activeMonth.alpa_count}</strong> (Total {activeMonth.valid_days_count} hari valid)
+                                </DialogDescription>
+                            </DialogHeader>
+
+                            <div className="overflow-x-auto rounded-lg border">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow className="bg-slate-50 dark:bg-slate-900">
                                             <TableHead>Tanggal</TableHead>
                                             <TableHead>Kelas</TableHead>
-                                            <TableHead>Periode</TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead>Catatan</TableHead>
                                             <TableHead>Dicatat Oleh</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {records.map((row) => (
+                                        {activeMonth.records.map((row) => (
                                             <TableRow key={row.id}>
                                                 <TableCell className="font-medium whitespace-nowrap">
                                                     {row.attendance_date}
                                                 </TableCell>
-                                                <TableCell>{row.classroom?.name ?? '-'}</TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
-                                                    {row.academic_year?.name} • {row.semester?.name}
-                                                </TableCell>
+                                                <TableCell>{row.classroom_name}</TableCell>
                                                 <TableCell>
                                                     <AttendanceStatusBadge status={row.status} />
                                                 </TableCell>
@@ -334,17 +453,17 @@ export default function SiswaAttendance({
                                                     {row.notes || '-'}
                                                 </TableCell>
                                                 <TableCell className="text-xs text-muted-foreground">
-                                                    {row.recorded_by_user?.name ?? '-'}
+                                                    {row.recorded_by_name}
                                                 </TableCell>
                                             </TableRow>
                                         ))}
                                     </TableBody>
                                 </Table>
                             </div>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
         </AppLayout>
     );
 }

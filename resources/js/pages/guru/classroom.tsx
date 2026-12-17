@@ -1,3 +1,4 @@
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +26,7 @@ interface ClassroomDetailProps {
 }
 
 export default function GuruClassroom({ classroom }: ClassroomDetailProps) {
+    const studentPagination = useClientPagination(classroom.students, 15);
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Dashboard Guru', href: '/guru/dashboard' },
         { title: `Kelas ${classroom.name}`, href: `/guru/kelas/${classroom.id}` },
@@ -73,6 +75,7 @@ export default function GuruClassroom({ classroom }: ClassroomDetailProps) {
                         {classroom.students.length === 0 ? (
                             <p className="text-sm text-muted-foreground">Belum ada siswa pada kelas ini.</p>
                         ) : (
+                            <>
                             <Table>
                                 <TableHeader>
                                     <TableRow>
@@ -83,7 +86,7 @@ export default function GuruClassroom({ classroom }: ClassroomDetailProps) {
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {classroom.students.map((student) => (
+                                    {studentPagination.pageItems.map((student) => (
                                         <TableRow key={student.id}>
                                             <TableCell>{student.nis ?? '-'}</TableCell>
                                             <TableCell>{student.nisn ?? '-'}</TableCell>
@@ -93,6 +96,18 @@ export default function GuruClassroom({ classroom }: ClassroomDetailProps) {
                                     ))}
                                 </TableBody>
                             </Table>
+                            <ClientPagination
+                                page={studentPagination.page}
+                                totalPages={studentPagination.totalPages}
+                                totalItems={studentPagination.totalItems}
+                                startItem={studentPagination.startItem}
+                                endItem={studentPagination.endItem}
+                                pageSize={studentPagination.pageSize}
+                                onPageChange={studentPagination.setPage}
+                                onPageSizeChange={studentPagination.setPageSize}
+                                unitLabel="siswa"
+                            />
+                        </>
                         )}
                     </CardContent>
                 </Card>

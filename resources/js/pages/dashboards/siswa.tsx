@@ -30,7 +30,7 @@ import {
     X,
     XCircle,
 } from 'lucide-react';
-import { FormEventHandler, useState } from 'react';
+import { FormEventHandler, useEffect, useState } from 'react';
 
 interface ProfileChangeRequestRow {
     id: number;
@@ -100,6 +100,10 @@ export default function SiswaDashboard({
     const [isEditingProfile, setIsEditingProfile] = useState(false);
     const [isFixingData, setIsFixingData] = useState(false);
     const [previewPhoto, setPreviewPhoto] = useState<string | null>(photoUrl);
+
+    useEffect(() => {
+        setPreviewPhoto(photoUrl);
+    }, [photoUrl]);
 
     const profileForm = useForm({
         _method: 'patch',
@@ -313,6 +317,11 @@ export default function SiswaDashboard({
                                                 }
                                             }}
                                         />
+                                        <p className="text-[11px] text-muted-foreground">
+                                            {profileForm.data.photo
+                                                ? `Siap diunggah: ${profileForm.data.photo.name}`
+                                                : 'Format JPG, PNG, atau WEBP (maks. 2 MB).'}
+                                        </p>
                                         <InputError message={profileForm.errors.photo} />
                                     </div>
                                     <div className="space-y-1.5">
@@ -351,7 +360,11 @@ export default function SiswaDashboard({
                                         type="button"
                                         size="sm"
                                         variant="outline"
-                                        onClick={() => setIsEditingProfile(false)}
+                                        onClick={() => {
+                                            setIsEditingProfile(false);
+                                            setPreviewPhoto(photoUrl);
+                                            profileForm.setData('photo', null);
+                                        }}
                                     >
                                         Batal
                                     </Button>

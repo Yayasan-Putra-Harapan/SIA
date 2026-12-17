@@ -259,4 +259,110 @@ class AhpManagementTest extends TestCase
         ]);
         $this->assertFalse($resolver->getStatusForRiskScoring()['ready']);
     }
+
+    public function test_ahp_index_exposes_local_db_records_and_semester_decline_recap(): void
+    {
+        $adminYayasan = User::factory()->withRole(UserRole::ADMIN_YAYASAN)->create();
+        $sd = EducationUnit::query()->where('code', 'SD')->firstOrFail();
+        $evalSd = AhpEvaluator::query()->where('code', 'KEPSEK_SD')->firstOrFail();
+
+        $this->actingAs($adminYayasan)->post(route('ahp.store', $evalSd->id), [
+            'assessment_date' => '2026-12-03',
+            'comparisons' => [
+                ['row_criterion_code' => 'C1', 'col_criterion_code' => 'C2', 'preferred_side' => 'left', 'saaty_scale' => 3],
+                ['row_criterion_code' => 'C1', 'col_criterion_code' => 'C3', 'preferred_side' => 'left', 'saaty_scale' => 5],
+                ['row_criterion_code' => 'C1', 'col_criterion_code' => 'C4', 'preferred_side' => 'left', 'saaty_scale' => 7],
+                ['row_criterion_code' => 'C2', 'col_criterion_code' => 'C3', 'preferred_side' => 'left', 'saaty_scale' => 3],
+                ['row_criterion_code' => 'C2', 'col_criterion_code' => 'C4', 'preferred_side' => 'left', 'saaty_scale' => 5],
+                ['row_criterion_code' => 'C3', 'col_criterion_code' => 'C4', 'preferred_side' => 'left', 'saaty_scale' => 3],
+            ],
+        ])->assertRedirect();
+
+        $assess = AhpAssessment::query()->where('ahp_evaluator_id', $evalSd->id)->where('is_current', true)->firstOrFail();
+        $finalConfig = AhpFinalConfiguration::create([
+            'status' => 'adopted',
+            'combination_method' => 'single_evaluator',
+            'source_assessment_ids' => [$assess->id],
+            'adopted_weights' => ['C1' => 0.55, 'C2' => 0.25, 'C3' => 0.12, 'C4' => 0.08],
+            'configured_by' => $adminYayasan->id,
+            'configured_at' => now(),
+        ]);
+        $normConfig = app(\App\Services\RiskScoringService::class)->resolveActiveNormalizationConfig();
+
+        $year = \App\Models\AcademicYear::create([
+            'name' => '2026/2027',
+            'is_active' => true,
+        ]);
+        $sem = \App\Models\Semester::create([
+            'academic_year_id' => $year->id,
+            'type' => 'ganjil',
+            'name' => 'Ganjil 2026/2027',
+            'is_active' => true,
+        ]);
+        $classroom = \App\Models\Classroom::create([
+            'education_unit_id' => $sd->id,
+            'academic_year_id' => $year->id,
+            'academic_year' => $year->name,
+            'name' => 'Kelas 6A',
+        ]);
+        $student = \App\Models\Student::create([
+            'education_unit_id' => $sd->id,
+            'classroom_id' => $classroom->id,
+            'entry_academic_year_id' => $year->id,
+            'nis' => '260099',
+            'full_name' => 'Siswa Uji Penurunan',
+            'status' => 'aktif',
+        ]);
+        $run = \App\Models\RiskAnalysisRun::create([
+            'scope_type' => 'foundation',
+            'academic_year_id' => $year->id,
+            'semester_id' => $sem->id,
+            'ahp_final_configuration_id' => $finalConfig->id,
+            'risk_normalization_config_id' => $normConfig->id,
+            'ahp_weights_snapshot' => ['C1' => 0.55, 'C2' => 0.25, 'C3' => 0.12, 'C4' => 0.08],
+            'normalization_snapshot' => [],
+            'total_targeted' => 1,
+            'completed_count' => 1,
+            'incomplete_count' => 0,
+            'analyzed_by' => $adminYayasan->id,
+            'analyzed_at' => now(),
+        ]);
+        \App\Models\StudentRiskAssessment::create([
+            'risk_analysis_run_id' => $run->id,
+            'student_id' => $student->id,
+            'education_unit_id' => $sd->id,
+            'classroom_id' => $classroom->id,
+            'academic_year_id' => $year->id,
+            'semester_id' => $sem->id,
+            'version_number' => 1,
+            'is_current' => true,
+            'analysis_status' => 'completed',
+            'c1_value' => 62.0,
+            'c2_value' => 11.5,
+            'c3_value' => 50.0,
+            'c4_value' => 80.0,
+            'w1_value' => 0.55,
+            'w2_value' => 0.25,
+            'w3_value' => 0.12,
+            'w4_value' => 0.08,
+            'risk_score' => 0.72,
+            'risk_category' => 'tinggi',
+            'analyzed_by' => $adminYayasan->id,
+            'analyzed_at' => now(),
+        ]);
+
+        $this->actingAs($adminYayasan)
+            ->get(route('ahp.index', ['tab' => 'recap', 'academic_year_id' => $year->id, 'semester_id' => $sem->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ahp/index')
+                ->has('criteria', 4)
+                ->has('evaluators', 3)
+                ->has('finalConfigurations', 1)
+                ->has('semesterSummaries', 1)
+                ->has('semesterDeclineRecords', 1)
+                ->where('semesterSummaries.0.declined_count', 1)
+                ->where('semesterDeclineRecords.0.c2_value', 11.5)
+            );
+    }
 }

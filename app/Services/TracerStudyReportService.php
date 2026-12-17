@@ -160,17 +160,51 @@ class TracerStudyReportService
             'response_rate' => $responseRate,
             'has_responses' => $submittedCount > 0,
             'question_summaries' => $questionSummaries,
-            'responses' => $responses->map(fn (TracerStudyResponse $response): array => [
-                'id' => $response->id,
-                'alumnus_id' => $response->alumnus_id,
-                'alumnus_name' => $response->alumnus?->full_name,
-                'nis' => $response->alumnus?->nis,
-                'unit_code' => $response->alumnus?->educationUnit?->code,
-                'graduation_year' => $response->alumnus?->graduation_year,
-                'status' => $response->status,
-                'allow_revision' => $response->allow_revision,
-                'submitted_at' => $response->submitted_at?->toDateTimeString(),
-            ])->values(),
+            'responses' => $responses->map(function (TracerStudyResponse $response) use ($period): array {
+                $answersByQuestion = $response->answers->keyBy('tracer_study_question_id');
+                $formattedAnswers = $period->questions->map(function (TracerStudyQuestion $question) use ($answersByQuestion): array {
+                    $ans = $answersByQuestion->get($question->id);
+                    $display = '-';
+
+                    if ($ans !== null) {
+                        $optionLabels = $question->options->pluck('label', 'value')->all();
+                        if ($question->question_type === TracerQuestionType::MULTIPLE_CHOICE->value && is_array($ans->answer_json)) {
+                            $labels = array_map(fn ($v) => (string) ($optionLabels[(string) $v] ?? $v), $ans->answer_json);
+                            $display = $labels !== [] ? implode(', ', $labels) : '-';
+                        } elseif ($question->question_type === TracerQuestionType::SINGLE_CHOICE->value && $ans->answer_text !== null && $ans->answer_text !== '') {
+                            $display = (string) ($optionLabels[$ans->answer_text] ?? $ans->answer_text);
+                        } elseif ($question->question_type === TracerQuestionType::RATING_SCALE->value && $ans->answer_number !== null) {
+                            $display = "Skala {$ans->answer_number} / 5";
+                        } elseif ($question->question_type === TracerQuestionType::DATE->value && $ans->answer_date !== null) {
+                            $display = $ans->answer_date->format('Y-m-d');
+                        } elseif ($ans->answer_number !== null) {
+                            $display = (string) $ans->answer_number;
+                        } elseif ($ans->answer_text !== null && trim($ans->answer_text) !== '') {
+                            $display = $ans->answer_text;
+                        }
+                    }
+
+                    return [
+                        'question_id' => $question->id,
+                        'question_text' => $question->question_text,
+                        'question_type' => $question->question_type,
+                        'answer_display' => $display,
+                    ];
+                })->values()->all();
+
+                return [
+                    'id' => $response->id,
+                    'alumnus_id' => $response->alumnus_id,
+                    'alumnus_name' => $response->alumnus?->full_name,
+                    'nis' => $response->alumnus?->nis,
+                    'unit_code' => $response->alumnus?->educationUnit?->code,
+                    'graduation_year' => $response->alumnus?->graduation_year,
+                    'status' => $response->status,
+                    'allow_revision' => $response->allow_revision,
+                    'submitted_at' => $response->submitted_at?->toDateTimeString(),
+                    'answers' => $formattedAnswers,
+                ];
+            })->values(),
         ];
     }
 }

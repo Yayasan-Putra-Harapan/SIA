@@ -21,7 +21,10 @@ class AlumniAccountController extends Controller
         $validated = $request->validated();
 
         if ($validated['mode'] === 'link') {
-            $linkedUser = User::query()->findOrFail((int) $validated['user_id']);
+            $repo = app(\App\Services\MasterData\MdmRepository::class);
+            $linkedUser = $repo->isLiveMode()
+                ? ($repo->findUser((int) $validated['user_id']) ?? User::query()->findOrFail((int) $validated['user_id']))
+                : User::query()->findOrFail((int) $validated['user_id']);
 
             if (
                 $linkedUser->education_unit_id !== null
@@ -31,8 +34,10 @@ class AlumniAccountController extends Controller
                 return back()->with('error', 'Akun alumni yang dipilih terdaftar pada unit pendidikan yang berbeda.');
             }
 
-            DB::transaction(function () use ($alumnus, $linkedUser): void {
-                $linkedUser->update(['education_unit_id' => $alumnus->education_unit_id]);
+            DB::transaction(function () use ($alumnus, $linkedUser, $repo): void {
+                if (! $repo->isLiveMode() && $linkedUser->master_data_id === null) {
+                    $linkedUser->update(['education_unit_id' => $alumnus->education_unit_id]);
+                }
                 $alumnus->update([
                     'user_id' => $linkedUser->id,
                     'email' => $alumnus->email ?? $linkedUser->email,
@@ -99,6 +104,10 @@ class AlumniAccountController extends Controller
 
         if ($alumnus->user === null) {
             return back()->with('error', 'Data alumni ini belum memiliki akun login.');
+        }
+
+        if ($alumnus->user->master_data_id !== null || app(\App\Services\MasterData\MdmRepository::class)->isLiveMode()) {
+            return back()->with('error', 'Status aktif akun alumni yang bersumber dari Master Data Yayasan dikelola melalui Portal MDM.');
         }
 
         $alumnus->user->update([

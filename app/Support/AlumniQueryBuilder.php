@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\UserRole;
 use App\Models\Alumnus;
 use App\Models\User;
+use App\Services\MasterData\MdmRepository;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -52,14 +53,27 @@ class AlumniQueryBuilder
         }
 
         $accountStatus = (string) $request->string('account_status', 'all');
+        $repo = app(MdmRepository::class);
         if ($accountStatus === 'with_account') {
             $query->whereNotNull('user_id');
         } elseif ($accountStatus === 'without_account') {
             $query->whereNull('user_id');
         } elseif ($accountStatus === 'active') {
-            $query->whereHas('user', fn (Builder $u) => $u->where('is_active', true));
+            if ($repo->isLiveMode()) {
+                $activeIds = $repo->users()->where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $localIds = User::query()->where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $query->whereIn('user_id', array_unique(array_merge($activeIds, $localIds)) ?: [0]);
+            } else {
+                $query->whereHas('user', fn (Builder $u) => $u->where('is_active', true));
+            }
         } elseif ($accountStatus === 'inactive') {
-            $query->whereHas('user', fn (Builder $u) => $u->where('is_active', false));
+            if ($repo->isLiveMode()) {
+                $inactiveIds = $repo->users()->where('is_active', false)->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $localIds = User::query()->where('is_active', false)->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $query->whereIn('user_id', array_unique(array_merge($inactiveIds, $localIds)) ?: [0]);
+            } else {
+                $query->whereHas('user', fn (Builder $u) => $u->where('is_active', false));
+            }
         }
 
         return $query->orderByDesc('graduation_year')->orderBy('full_name');

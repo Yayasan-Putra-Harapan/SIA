@@ -1,4 +1,5 @@
 import { AttendanceStatusBadge } from '@/components/attendance/attendance-status-badge';
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { Badge } from '@/components/ui/badge';
@@ -89,7 +90,10 @@ export default function AttendanceIndex({
     const [yearFilter, setYearFilter] = useState(filters.academic_year_id || 'all');
     const [semesterFilter, setSemesterFilter] = useState(filters.semester_id || 'all');
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
-    const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
+    const attendancePagination = useClientPagination(studentGroups, 12);
+    const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>(() =>
+        Object.fromEntries(studentGroups.slice(0, 2).map((group) => [group.student_id, true])),
+    );
 
     const toggleExpand = (studentId: number) => {
         setExpandedIds((prev) => ({ ...prev, [studentId]: !prev[studentId] }));
@@ -116,8 +120,8 @@ export default function AttendanceIndex({
             search: next.search || undefined,
             education_unit_id: next.education_unit_id !== 'all' ? next.education_unit_id : undefined,
             classroom_id: next.classroom_id !== 'all' ? next.classroom_id : undefined,
-            academic_year_id: next.academic_year_id !== 'all' ? next.academic_year_id : undefined,
-            semester_id: next.semester_id !== 'all' ? next.semester_id : undefined,
+            academic_year_id: next.academic_year_id || 'all',
+            semester_id: next.semester_id || 'all',
             status: next.status !== 'all' ? next.status : undefined,
         };
     };
@@ -319,8 +323,9 @@ export default function AttendanceIndex({
                                 Belum ada catatan absensi yang sesuai dengan filter saat ini.
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-                                {studentGroups.map((group) => {
+                            <>
+                                <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                                    {attendancePagination.pageItems.map((group) => {
                                     const isOpen = Boolean(expandedIds[group.student_id]);
                                     return (
                                         <div
@@ -410,8 +415,20 @@ export default function AttendanceIndex({
                                             </div>
                                         </div>
                                     );
-                                })}
-                            </div>
+                                    })}
+                                </div>
+                                <ClientPagination
+                                    page={attendancePagination.page}
+                                    totalPages={attendancePagination.totalPages}
+                                    totalItems={attendancePagination.totalItems}
+                                    startItem={attendancePagination.startItem}
+                                    endItem={attendancePagination.endItem}
+                                    pageSize={attendancePagination.pageSize}
+                                    onPageChange={attendancePagination.setPage}
+                                    onPageSizeChange={attendancePagination.setPageSize}
+                                    unitLabel="siswa"
+                                />
+                            </>
                         )}
                     </CardContent>
                 </Card>

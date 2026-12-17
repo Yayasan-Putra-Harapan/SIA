@@ -1,3 +1,4 @@
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { RiskCategoryBadge } from '@/components/risk/risk-category-badge';
 import { Button } from '@/components/ui/button';
@@ -64,6 +65,7 @@ export default function RiskStudents({
     const [unitFilter, setUnitFilter] = useState(filters.education_unit_id || 'all');
     const [classroomFilter, setClassroomFilter] = useState(filters.classroom_id || 'all');
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
+    const studentPagination = useClientPagination(rows, 15);
 
     const semesters = academicYears.find((y) => String(y.id) === yearId)?.semesters ?? [];
     const filteredClassrooms = classrooms.filter(
@@ -265,6 +267,7 @@ export default function RiskStudents({
                                 Tidak ada siswa yang sesuai filter.
                             </p>
                         ) : (
+                            <>
                             <Table>
                                 <TableHeader>
                                     <TableRow className="bg-[#DDF4FF]/70">
@@ -277,7 +280,7 @@ export default function RiskStudents({
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {rows.map((row) => (
+                                    {studentPagination.pageItems.map((row) => (
                                         <TableRow key={row.student_id}>
                                             <TableCell>
                                                 <div className="font-medium text-[#12618F]">{row.full_name}</div>
@@ -316,6 +319,18 @@ export default function RiskStudents({
                                     ))}
                                 </TableBody>
                             </Table>
+                            <ClientPagination
+                                page={studentPagination.page}
+                                totalPages={studentPagination.totalPages}
+                                totalItems={studentPagination.totalItems}
+                                startItem={studentPagination.startItem}
+                                endItem={studentPagination.endItem}
+                                pageSize={studentPagination.pageSize}
+                                onPageChange={studentPagination.setPage}
+                                onPageSizeChange={studentPagination.setPageSize}
+                                unitLabel="siswa"
+                            />
+                        </>
                         )}
                     </CardContent>
                 </Card>

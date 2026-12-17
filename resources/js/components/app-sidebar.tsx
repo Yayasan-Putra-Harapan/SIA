@@ -50,7 +50,7 @@ function getRoleNavSections(role: UserRoleSlug | null, hasRiskAnalysis: boolean)
                         { title: 'Absensi Siswa', url: '/absensi', icon: CalendarCheck2 },
                         { title: 'Jadwal Pelajaran', url: '/jadwal', icon: CalendarDays },
                         { title: 'Rapor Siswa', url: '/rapor', icon: FileSpreadsheet },
-                        { title: 'Ekstrakurikuler', url: '/ekstrakurikuler', icon: Sparkles },
+                        { title: 'Approval Ekstrakurikuler', url: '/ekstrakurikuler', icon: Sparkles },
                     ],
                 },
                 {
@@ -67,7 +67,9 @@ function getRoleNavSections(role: UserRoleSlug | null, hasRiskAnalysis: boolean)
                 {
                     label: 'Alumni & Sistem',
                     items: [
-                        { title: 'Data Alumni & Layanan', url: '/kelola-alumni', icon: Users },
+                        { title: 'Data Alumni', url: '/kelola-alumni', icon: Users },
+                        { title: 'Approval Legalisasi', url: '/kelola-alumni/legalisasi', icon: FileCheck2 },
+                        { title: 'Tracer Study', url: '/kelola-alumni/tracer-study', icon: ClipboardList },
                         { title: 'Pengguna & Peran', url: '/admin-yayasan/pengguna', icon: UserCog },
                         { title: 'Sinkronisasi MDM', url: '/admin-yayasan/integrasi-master-data', icon: PlugZap },
                     ],
@@ -97,7 +99,7 @@ function getRoleNavSections(role: UserRoleSlug | null, hasRiskAnalysis: boolean)
                         { title: 'Absensi Siswa', url: '/absensi', icon: CalendarCheck2 },
                         { title: 'Jadwal Pelajaran', url: '/jadwal', icon: CalendarDays },
                         { title: 'Rapor Siswa', url: '/rapor', icon: FileSpreadsheet },
-                        { title: 'Ekstrakurikuler', url: '/ekstrakurikuler', icon: Sparkles },
+                        { title: 'Approval Ekstrakurikuler', url: '/ekstrakurikuler', icon: Sparkles },
                     ],
                 },
                 {
@@ -107,7 +109,9 @@ function getRoleNavSections(role: UserRoleSlug | null, hasRiskAnalysis: boolean)
                         { title: 'Data Guru', url: '/master-data/guru', icon: UserCheck },
                         { title: 'Data Siswa', url: '/data-siswa', icon: GraduationCap },
                         { title: 'Mata Pelajaran', url: '/master-data/mata-pelajaran', icon: BookOpen },
-                        { title: 'Alumni & Layanan', url: '/kelola-alumni', icon: Users },
+                        { title: 'Data Alumni', url: '/kelola-alumni', icon: Users },
+                        { title: 'Approval Legalisasi', url: '/kelola-alumni/legalisasi', icon: FileCheck2 },
+                        { title: 'Tracer Study', url: '/kelola-alumni/tracer-study', icon: ClipboardList },
                     ],
                 },
             ];
@@ -123,7 +127,7 @@ function getRoleNavSections(role: UserRoleSlug | null, hasRiskAnalysis: boolean)
                         { title: 'Nilai Siswa', url: '/nilai', icon: Award },
                         { title: 'Absensi Siswa', url: '/absensi', icon: CalendarCheck2 },
                         { title: 'Rapor Siswa', url: '/rapor', icon: FileSpreadsheet },
-                        { title: 'Ekstrakurikuler', url: '/ekstrakurikuler', icon: Sparkles },
+                        { title: 'Approval Ekstrakurikuler', url: '/ekstrakurikuler', icon: Sparkles },
                         ...(hasRiskAnalysis
                             ? [{ title: 'Analisis Risiko', url: '/risiko', icon: BarChart3 }]
                             : []),

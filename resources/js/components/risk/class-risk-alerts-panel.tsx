@@ -1,3 +1,4 @@
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -170,6 +171,9 @@ export function ClassRiskAlertsPanel({
           ]
         : [];
 
+    const classGridPagination = useClientPagination(visibleGroups, 8);
+    const studentTablePagination = useClientPagination(activeStudents, 10);
+
     const previewSteps = previewStudent
         ? [
               {
@@ -251,7 +255,7 @@ export function ClassRiskAlertsPanel({
                         <>
                             {/* Selector Kelas Horizontal dalam Grid Rapi */}
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                                {visibleGroups.map((group) => {
+                                {classGridPagination.pageItems.map((group) => {
                                     const key = groupKeyOf(group);
                                     const isSelected = activeGroup && groupKeyOf(activeGroup) === key;
                                     return (
@@ -294,6 +298,17 @@ export function ClassRiskAlertsPanel({
                                     );
                                 })}
                             </div>
+                            {visibleGroups.length > 8 && (
+                                <ClientPagination
+                                    page={classGridPagination.page}
+                                    totalPages={classGridPagination.totalPages}
+                                    totalItems={classGridPagination.totalItems}
+                                    startItem={classGridPagination.startItem}
+                                    endItem={classGridPagination.endItem}
+                                    onPageChange={classGridPagination.setPage}
+                                    unitLabel="kelas"
+                                />
+                            )}
 
                             {/* Tabel Siswa Kelas Terpilih (Perhitungan Disembunyikan, Langsung Status + Preventif) */}
                             {activeGroup && (
@@ -322,12 +337,12 @@ export function ClassRiskAlertsPanel({
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
-                                            {activeStudents.map((st, idx) => {
+                                            {studentTablePagination.pageItems.map((st, idx) => {
                                                 const style = getStudentStatusStyle(st);
                                                 return (
                                                     <TableRow key={st.assessment_id} className={style.rowTint}>
                                                         <TableCell className="text-center font-mono text-xs text-muted-foreground">
-                                                            {idx + 1}
+                                                            {studentTablePagination.startItem + idx}
                                                         </TableCell>
                                                         <TableCell>
                                                             <div className="font-semibold text-[#0F2D4A] dark:text-slate-100">
@@ -408,6 +423,17 @@ export function ClassRiskAlertsPanel({
                                             })}
                                         </TableBody>
                                     </Table>
+                                    <ClientPagination
+                                        page={studentTablePagination.page}
+                                        totalPages={studentTablePagination.totalPages}
+                                        totalItems={studentTablePagination.totalItems}
+                                        startItem={studentTablePagination.startItem}
+                                        endItem={studentTablePagination.endItem}
+                                        pageSize={studentTablePagination.pageSize}
+                                        onPageChange={studentTablePagination.setPage}
+                                        onPageSizeChange={studentTablePagination.setPageSize}
+                                        unitLabel="siswa"
+                                    />
                                 </div>
                             )}
                         </>

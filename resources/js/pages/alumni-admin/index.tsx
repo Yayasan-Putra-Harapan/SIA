@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem, type EducationUnitSummary, type PaginatedData } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
-import { Check, Download, Eye, Pencil, Plus, Printer, Search, Users, X } from 'lucide-react';
+import { Check, ClipboardList, Download, Eye, FileCheck2, Pencil, Plus, Printer, RefreshCw, Search, Users, X } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 interface AlumniRow {
@@ -41,11 +41,29 @@ interface PendingChangeRow {
     };
 }
 
+interface PendingLegalizationRow {
+    id: number;
+    request_number: string;
+    quantity: number;
+    status: string;
+    submitted_at: string;
+    alumnus: { full_name: string | null; nis: string | null } | null;
+    education_unit: { code: string; name: string } | null;
+    document_type: { name: string } | null;
+}
+
 interface AlumniAdminIndexProps {
     alumni: PaginatedData<AlumniRow>;
     units: EducationUnitSummary[];
     graduationYears: string[];
     pendingChangeRequests: PendingChangeRow[];
+    pendingLegalizations?: PendingLegalizationRow[];
+    tracerStats?: {
+        active_periods: number;
+        submitted_responses: number;
+        latest_period_id: number | null;
+        latest_period_title: string | null;
+    };
     filters: {
         search: string;
         education_unit_id: string;
@@ -53,6 +71,7 @@ interface AlumniAdminIndexProps {
         account_status: string;
     };
     isFoundationAdmin: boolean;
+    isLiveMdm?: boolean;
 }
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Data Alumni Yayasan', href: '/kelola-alumni' }];
@@ -62,13 +81,29 @@ export default function AlumniAdminIndex({
     units,
     graduationYears,
     pendingChangeRequests,
+    pendingLegalizations = [],
+    tracerStats,
     filters,
     isFoundationAdmin,
+    isLiveMdm = false,
 }: AlumniAdminIndexProps) {
     const [search, setSearch] = useState(filters.search ?? '');
     const [unitFilter, setUnitFilter] = useState(filters.education_unit_id || 'all');
     const [yearFilter, setYearFilter] = useState(filters.graduation_year || 'all');
     const [accountStatus, setAccountStatus] = useState(filters.account_status || 'all');
+    const [syncingMdm, setSyncingMdm] = useState(false);
+
+    const handleSyncMdm = () => {
+        setSyncingMdm(true);
+        router.post(
+            route('alumni-admin.sync-mdm'),
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setSyncingMdm(false),
+            },
+        );
+    };
 
     const buildParams = (overrides: Record<string, string | undefined> = {}) => {
         const next = {
@@ -123,6 +158,18 @@ export default function AlumniAdminIndex({
                     description="Kelola data alumni lintas angkatan, konversi siswa lulus, dan aktivasi akun login alumni."
                     actions={
                         <div className="flex flex-wrap gap-2">
+                            {isLiveMdm && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={syncingMdm}
+                                    onClick={handleSyncMdm}
+                                    className="w-full rounded-xl bg-white/95 text-[#0F2D4A] hover:bg-white sm:w-auto"
+                                >
+                                    <RefreshCw className={`mr-2 h-4 w-4 text-[#08A9E8] ${syncingMdm ? 'animate-spin' : ''}`} />
+                                    {syncingMdm ? 'Menarik MDM...' : 'Tarik Alumni MDM'}
+                                </Button>
+                            )}
                             <Button
                                 asChild
                                 variant="secondary"
@@ -154,6 +201,107 @@ export default function AlumniAdminIndex({
                         </div>
                     }
                 />
+
+                {pendingLegalizations.length > 0 && (
+                    <Card className="rounded-xl border-sky-200 bg-[#F4FAFD] shadow-xs print:hidden dark:border-sky-900 dark:bg-slate-900">
+                        <CardHeader className="flex flex-col gap-2 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <CardTitle className="flex items-center gap-2 text-base text-[#12618F] dark:text-sky-300">
+                                    <FileCheck2 className="h-4 w-4 text-[#08A9E8]" />
+                                    <span>Permohonan Legalisasi Menunggu Approval ({pendingLegalizations.length})</span>
+                                </CardTitle>
+                                <CardDescription>
+                                    Klik Setujui untuk langsung menyetujui atau buka detail untuk mengunggah file hasil legalisasi.
+                                </CardDescription>
+                            </div>
+                            <Button asChild size="sm" variant="outline" className="border-[#DDF4FF] bg-white dark:border-slate-700 dark:bg-slate-800">
+                                <Link href={route('alumni-admin.legalization.index')}>Lihat Semua Legalisasi</Link>
+                            </Button>
+                        </CardHeader>
+                        <CardContent className="space-y-2">
+                            {pendingLegalizations.map((req) => (
+                                <div
+                                    key={req.id}
+                                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#DDF4FF] bg-white p-3 text-sm dark:border-slate-800 dark:bg-slate-950"
+                                >
+                                    <div>
+                                        <p className="font-semibold text-[#0F2D4A] dark:text-slate-100">
+                                            {req.request_number} — {req.alumnus?.full_name ?? '-'} ({req.education_unit?.code ?? '-'})
+                                        </p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {req.document_type?.name ?? '-'} ({req.quantity} lbr) • Status: {req.status}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={() =>
+                                                router.post(
+                                                    route('alumni-admin.legalization.process', req.id),
+                                                    { status: 'disetujui' },
+                                                    { preserveScroll: true },
+                                                )
+                                            }
+                                            className="h-8 bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-700"
+                                        >
+                                            <Check className="mr-1 h-3.5 w-3.5" />
+                                            Setujui
+                                        </Button>
+                                        <Button asChild size="sm" variant="outline" className="h-8 px-3 text-xs">
+                                            <Link href={route('alumni-admin.legalization.show', req.id)}>
+                                                <Eye className="mr-1 h-3.5 w-3.5 text-[#08A9E8]" />
+                                                Detail &amp; Tolak
+                                            </Link>
+                                        </Button>
+                                    </div>
+                                </div>
+                            ))}
+                        </CardContent>
+                    </Card>
+                )}
+
+                <Card className="rounded-xl border-[#DDF4FF] bg-white shadow-xs print:hidden dark:border-slate-800 dark:bg-slate-900">
+                    <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#DDF4FF] text-[#12618F] dark:bg-sky-950 dark:text-sky-300">
+                                <ClipboardList className="h-5 w-5" />
+                            </div>
+                            <div>
+                                <p className="text-sm font-semibold text-[#0F2D4A] dark:text-slate-100">
+                                    Layanan Legalisasi &amp; Tracer Study Alumni
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    {pendingLegalizations.length} permohonan legalisasi menunggu proses •{' '}
+                                    {tracerStats?.submitted_responses ?? 0} isian tracer study terkumpul
+                                    {tracerStats?.latest_period_title ? ` (${tracerStats.latest_period_title})` : ''}.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <Button asChild size="sm" variant="outline" className="border-[#DDF4FF] dark:border-slate-700">
+                                <Link href={route('alumni-admin.legalization.index')}>
+                                    <FileCheck2 className="mr-1.5 h-3.5 w-3.5 text-[#08A9E8]" />
+                                    Approval Legalisasi
+                                </Link>
+                            </Button>
+                            <Button asChild size="sm" variant="outline" className="border-[#DDF4FF] dark:border-slate-700">
+                                <Link href={route('alumni-admin.tracer.index')}>
+                                    <ClipboardList className="mr-1.5 h-3.5 w-3.5 text-[#08A9E8]" />
+                                    Isian Tracer Study
+                                </Link>
+                            </Button>
+                            {tracerStats?.latest_period_id && (
+                                <Button asChild size="sm" className="bg-[#08A9E8] text-white hover:bg-[#12618F]">
+                                    <a href={route('alumni-admin.tracer.show', { period: tracerStats.latest_period_id, export: 'csv' })}>
+                                        <Download className="mr-1.5 h-3.5 w-3.5" />
+                                        Download CSV Tracer
+                                    </a>
+                                </Button>
+                            )}
+                        </div>
+                    </CardContent>
+                </Card>
 
                 {pendingChangeRequests.length > 0 && (
                     <Card className="rounded-xl border-amber-200 bg-amber-50/50 shadow-xs print:hidden dark:border-amber-900 dark:bg-amber-950/20">

@@ -55,15 +55,18 @@ export default function Login({ status, error, sso }: LoginProps) {
 
             <div className="min-h-screen bg-[#F4FAFD] text-[#0F2D4A] md:grid md:grid-cols-12 dark:bg-slate-950 dark:text-slate-100">
                 {/* Panel Kiri: Branding & Identitas Yayasan (Tablet & Desktop Split Screen) */}
-                <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-[#12618F]/20 bg-[#0A3A5C] p-8 text-white md:col-span-5 md:flex lg:col-span-6 lg:p-12 dark:border-slate-800 dark:bg-slate-900">
-                    {/* Aksen Garis Geometris Minimalis */}
-                    <div className="pointer-events-none absolute top-0 left-0 h-1.5 w-full bg-[#08A9E8]" />
+                <aside className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#0F5280] via-[#1279B5] to-[#08A9E8] p-8 text-white md:col-span-5 md:flex lg:col-span-6 lg:p-12 dark:from-[#082B44] dark:via-[#0E547F] dark:to-[#0784B5]">
+                    {/* Elemen Dekoratif Geometris Halus */}
+                    <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
+                    <div className="pointer-events-none absolute -right-28 -bottom-28 h-96 w-96 rounded-full bg-[#DDF4FF]/15 blur-3xl" />
+                    <div className="pointer-events-none absolute top-1/4 right-10 h-44 w-44 rounded-3xl border border-white/15 bg-white/[0.06] rotate-12" />
+                    <div className="pointer-events-none absolute bottom-16 left-12 h-24 w-24 rounded-full border border-white/15 bg-white/[0.04]" />
                     <div
-                        className="pointer-events-none absolute inset-0 opacity-[0.04]"
+                        className="pointer-events-none absolute inset-0 opacity-[0.06]"
                         style={{
                             backgroundImage:
-                                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.85) 1px, transparent 0)',
-                            backgroundSize: '24px 24px',
+                                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.8) 1px, transparent 0)',
+                            backgroundSize: '28px 28px',
                         }}
                     />
 
@@ -142,7 +145,7 @@ export default function Login({ status, error, sso }: LoginProps) {
                     </div>
 
                     {/* Header Branding Ringkas khusus Mobile */}
-                    <div className="relative z-10 mb-6 overflow-hidden rounded-2xl border-l-4 border-l-[#08A9E8] bg-[#0A3A5C] p-5 text-white shadow-md md:hidden dark:bg-slate-900">
+                    <div className="relative z-10 mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F5280] via-[#1279B5] to-[#08A9E8] p-5 text-white shadow-md md:hidden dark:from-[#082B44] dark:via-[#0E547F] dark:to-[#0784B5]">
                         <div className="flex items-center gap-3.5">
                             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-sm">
                                 <AppLogoIcon className="h-9 w-9 object-contain" />
@@ -225,10 +228,10 @@ export default function Login({ status, error, sso }: LoginProps) {
 
                                     <div className="relative py-1">
                                         <div className="absolute inset-0 flex items-center">
-                                            <span className="w-full border-t border-[#DDF4FF]" />
+                                            <span className="w-full border-t border-[#DDF4FF] dark:border-slate-800" />
                                         </div>
                                         <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
-                                            <span className="bg-white px-3 text-[#5B738B]">
+                                            <span className="bg-white px-3 text-[#5B738B] dark:bg-slate-900 dark:text-slate-400">
                                                 Atau masuk dengan kredensial
                                             </span>
                                         </div>
@@ -300,7 +303,7 @@ export default function Login({ status, error, sso }: LoginProps) {
                                         />
                                         <Label
                                             htmlFor="remember"
-                                            className="cursor-pointer text-sm font-normal text-[#5B738B] select-none"
+                                            className="cursor-pointer text-sm font-normal text-[#5B738B] select-none dark:text-slate-400"
                                         >
                                             Ingat saya
                                         </Label>
@@ -310,7 +313,7 @@ export default function Login({ status, error, sso }: LoginProps) {
                                 <Button
                                     type="submit"
                                     disabled={processing}
-                                    className="h-11 w-full rounded-xl bg-[#08A9E8] text-sm font-semibold text-white shadow-md shadow-[#08A9E8]/20 transition-all duration-200 hover:bg-[#12618F] hover:shadow-lg hover:shadow-[#12618F]/20 disabled:cursor-not-allowed disabled:opacity-70"
+                                    className="h-11 w-full rounded-xl bg-[#08A9E8] text-sm font-semibold text-white shadow-md shadow-[#08A9E8]/25 transition-all duration-200 hover:bg-[#12618F] hover:shadow-lg hover:shadow-[#12618F]/20 disabled:cursor-not-allowed disabled:opacity-70"
                                 >
                                     {processing ? (
                                         <>
@@ -326,9 +329,9 @@ export default function Login({ status, error, sso }: LoginProps) {
                                 </Button>
                             </form>
 
-                            <div className="mt-6 border-t border-[#DDF4FF] pt-5 text-center text-xs leading-relaxed text-[#5B738B]">
+                            <div className="mt-6 border-t border-[#DDF4FF] pt-5 text-center text-xs leading-relaxed text-[#5B738B] dark:border-slate-800 dark:text-slate-400">
                                 Akun pengguna dikelola resmi oleh administrator{' '}
-                                <strong className="font-medium text-[#12618F]">
+                                <strong className="font-medium text-[#12618F] dark:text-sky-300">
                                     Yayasan Pendidikan Putra Harapan Purwokerto
                                 </strong>
                                 .
@@ -337,7 +340,7 @@ export default function Login({ status, error, sso }: LoginProps) {
                     </div>
 
                     {/* Footer Kanan */}
-                    <footer className="relative z-10 pt-4 text-center text-xs text-[#5B738B]">
+                    <footer className="relative z-10 pt-4 text-center text-xs text-[#5B738B] dark:text-slate-400">
                         &copy; {currentYear} Yayasan Pendidikan Putra Harapan Purwokerto. Seluruh hak cipta dilindungi.
                     </footer>
                 </main>

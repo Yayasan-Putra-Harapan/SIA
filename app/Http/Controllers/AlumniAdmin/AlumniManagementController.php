@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\AlumniAdmin;
 
+use App\Enums\LegalizationStatus;
 use App\Enums\StudentStatus;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
@@ -9,8 +10,12 @@ use App\Http\Requests\Alumni\StoreAlumnusRequest;
 use App\Http\Requests\Alumni\UpdateAlumnusRequest;
 use App\Models\AlumniProfileChangeRequest;
 use App\Models\Alumnus;
+use App\Models\LegalizationRequest;
 use App\Models\Student;
+use App\Models\TracerStudyPeriod;
+use App\Models\TracerStudyResponse;
 use App\Models\User;
+use App\Services\AlumniMdmSyncService;
 use App\Services\MasterData\MdmRepository;
 use App\Support\AlumniQueryBuilder;
 use App\Support\MasterDataScope;
@@ -29,6 +34,13 @@ class AlumniManagementController extends Controller
 
         $user = $request->user();
         $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $mdmRepository = app(MdmRepository::class);
+
+        if ($mdmRepository->isLiveMode()) {
+            app(AlumniMdmSyncService::class)->syncAllFromMdm(
+                $isFoundationAdmin ? null : ($user->education_unit_id ? (int) $user->education_unit_id : null)
+            );
+        }
 
         $yearsQuery = Alumnus::query()->whereNotNull('graduation_year');
         if (! $isFoundationAdmin) {
@@ -51,11 +63,63 @@ class AlumniManagementController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
+        $pendingLegalizations = LegalizationRequest::query()
+            ->with([
+                'alumnus:id,full_name,nis,graduation_year',
+                'educationUnit:id,code,name',
+                'documentType:id,code,name',
+            ])
+            ->whereIn('status', [LegalizationStatus::DIAJUKAN->value, LegalizationStatus::DIPROSES->value])
+            ->when(
+                ! $isFoundationAdmin,
+                fn ($q) => $q->where('education_unit_id', $user->education_unit_id ?? 0)
+            )
+            ->orderByDesc('submitted_at')
+            ->orderByDesc('id')
+            ->limit(15)
+            ->get();
+
+        $latestTracerPeriod = TracerStudyPeriod::query()
+            ->where('is_active', true)
+            ->when(
+                ! $isFoundationAdmin,
+                fn ($q) => $q->where(function ($sub) use ($user): void {
+                    $sub->whereNull('education_unit_id')
+                        ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                })
+            )
+            ->orderByDesc('id')
+            ->first();
+
+        $tracerStats = [
+            'active_periods' => TracerStudyPeriod::query()
+                ->where('is_active', true)
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->where(function ($sub) use ($user): void {
+                        $sub->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $user->education_unit_id ?? 0);
+                    })
+                )
+                ->count(),
+            'submitted_responses' => TracerStudyResponse::query()
+                ->where('status', 'submitted')
+                ->when(
+                    ! $isFoundationAdmin,
+                    fn ($q) => $q->whereHas('alumnus', fn ($aq) => $aq->where('education_unit_id', $user->education_unit_id ?? 0))
+                )
+                ->count(),
+            'latest_period_id' => $latestTracerPeriod?->id,
+            'latest_period_title' => $latestTracerPeriod?->title,
+        ];
+
         return Inertia::render('alumni-admin/index', [
             'alumni' => AlumniQueryBuilder::build($request)->paginate(15)->withQueryString(),
             'units' => $isFoundationAdmin ? MasterDataScope::accessibleUnits($user) : [],
             'graduationYears' => $graduationYears,
             'pendingChangeRequests' => $pendingChangeRequests,
+            'pendingLegalizations' => $pendingLegalizations,
+            'tracerStats' => $tracerStats,
             'filters' => [
                 'search' => (string) $request->string('search'),
                 'education_unit_id' => (string) $request->string('education_unit_id'),
@@ -63,7 +127,22 @@ class AlumniManagementController extends Controller
                 'account_status' => (string) $request->string('account_status', 'all'),
             ],
             'isFoundationAdmin' => $isFoundationAdmin,
+            'isLiveMdm' => $mdmRepository->isLiveMode(),
         ]);
+    }
+
+    public function syncMdm(Request $request): RedirectResponse
+    {
+        $this->authorize('create', Alumnus::class);
+
+        $user = $request->user();
+        $isFoundationAdmin = MasterDataScope::isFoundationAdmin($user);
+        $count = app(AlumniMdmSyncService::class)->syncAllFromMdm(
+            $isFoundationAdmin ? null : ($user->education_unit_id ? (int) $user->education_unit_id : null),
+            forceRefresh: true
+        );
+
+        return back()->with('success', "Berhasil menarik dan menyinkronkan {$count} data alumni / siswa lulus dari Master Data MDM.");
     }
 
     public function create(Request $request): Response
@@ -227,15 +306,33 @@ class AlumniManagementController extends Controller
         $availableUsers = [];
 
         if ($canManageAccount && $alumnus->user_id === null) {
-            $availableUsers = User::query()
-                ->whereHas('role', fn ($q) => $q->where('name', UserRole::ALUMNI->value))
-                ->whereDoesntHave('alumnus')
-                ->where(function ($q) use ($alumnus): void {
-                    $q->whereNull('education_unit_id')
-                        ->orWhere('education_unit_id', $alumnus->education_unit_id);
-                })
-                ->orderBy('name')
-                ->get(['id', 'name', 'username', 'email']);
+            $repo = app(MdmRepository::class);
+            if ($repo->isLiveMode()) {
+                $linkedIds = Alumnus::query()->whereNotNull('user_id')->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+                $availableUsers = $repo->users()
+                    ->filter(fn (User $u): bool => $u->roleSlug() === UserRole::ALUMNI->value
+                        && ! in_array((int) $u->id, $linkedIds, true)
+                        && ($u->education_unit_id === null || (int) $u->education_unit_id === (int) $alumnus->education_unit_id))
+                    ->sortBy('name')
+                    ->map(fn (User $u): array => [
+                        'id' => $u->id,
+                        'name' => $u->name,
+                        'username' => $u->username,
+                        'email' => $u->email,
+                    ])
+                    ->values()
+                    ->all();
+            } else {
+                $availableUsers = User::query()
+                    ->whereHas('role', fn ($q) => $q->where('name', UserRole::ALUMNI->value))
+                    ->whereDoesntHave('alumnus')
+                    ->where(function ($q) use ($alumnus): void {
+                        $q->whereNull('education_unit_id')
+                            ->orWhere('education_unit_id', $alumnus->education_unit_id);
+                    })
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'username', 'email']);
+            }
         }
 
         return Inertia::render('alumni-admin/show', [
@@ -291,7 +388,7 @@ class AlumniManagementController extends Controller
                 'alumni_status' => $validated['alumni_status'] ?? $alumnus->alumni_status,
             ]);
 
-            if ($alumnus->user !== null) {
+            if ($alumnus->user !== null && $alumnus->user->master_data_id === null && ! app(MdmRepository::class)->isLiveMode()) {
                 $alumnus->user->update(['education_unit_id' => $unitId]);
             }
         });

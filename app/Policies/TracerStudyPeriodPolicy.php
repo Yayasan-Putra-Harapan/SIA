@@ -38,10 +38,11 @@ class TracerStudyPeriodPolicy
 
     public function fill(User $user, TracerStudyPeriod $period): bool
     {
-        if (! $user->hasRole(UserRole::ALUMNI) || $user->alumnus === null || ! $period->is_active) {
+        $alumnus = $user->resolveAlumnus();
+        if (! $user->hasRole(UserRole::ALUMNI) || $alumnus === null || ! $period->is_active) {
             return false;
         }
 
-        return $period->appliesToAlumnus($user->alumnus);
+        return $period->appliesToAlumnus($alumnus);
     }
 }

@@ -159,6 +159,38 @@ class ExtracurricularController extends Controller
                 ->count()
             : 0;
 
+        $accessibleUnitIds = $units->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
+        $guruStudentIds = null;
+        if ($isGuru) {
+            $assignedIds = $user->assignedClassroomIds();
+            $guruStudentIds = $isLive
+                ? $this->mdmRepository->students()
+                    ->whereIn('classroom_id', $assignedIds !== [] ? $assignedIds : [0])
+                    ->pluck('id')
+                    ->all()
+                : Student::query()
+                    ->whereIn('classroom_id', $assignedIds !== [] ? $assignedIds : [0])
+                    ->pluck('id')
+                    ->all();
+        }
+
+        $pendingRecords = StudentExtracurricular::query()
+            ->with([
+                'student:id,nis,full_name,classroom_id,education_unit_id',
+                'student.classroom:id,name',
+                'educationUnit:id,code,name',
+                'extracurricular:id,name,coach_name',
+                'academicYear:id,name',
+                'semester:id,type,name',
+            ])
+            ->where('status', 'pending')
+            ->whereIn('education_unit_id', $accessibleUnitIds !== [] ? $accessibleUnitIds : [0])
+            ->when($guruStudentIds !== null, function ($q) use ($guruStudentIds): void {
+                $q->whereIn('student_id', $guruStudentIds !== [] ? $guruStudentIds : [0]);
+            })
+            ->orderByDesc('id')
+            ->get();
+
         return Inertia::render('report-cards/extracurriculars', [
             'units' => $units,
             'isFoundationAdmin' => $isFoundationAdmin,
@@ -168,6 +200,8 @@ class ExtracurricularController extends Controller
             'extracurriculars' => $extracurriculars,
             'records' => $records,
             'pendingCount' => $pendingCount,
+            'pendingRecords' => $pendingRecords,
+            'totalPendingCount' => $pendingRecords->count(),
             'selection' => [
                 'education_unit_id' => $selectedUnitId ? (string) $selectedUnitId : '',
                 'classroom_id' => $request->filled('classroom_id') ? (string) $selectedClassroomId : '',

@@ -1,3 +1,4 @@
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,6 +55,8 @@ export default function AdminYayasanUsers({ users }: { users: UserRow[] }) {
             );
         });
     }, [users, search, roleFilter]);
+
+    const userPagination = useClientPagination(filteredUsers, 15);
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -143,7 +146,7 @@ export default function AdminYayasanUsers({ users }: { users: UserRow[] }) {
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {filteredUsers.map((user) => (
+                                        {userPagination.pageItems.map((user) => (
                                             <TableRow key={user.id}>
                                                 <TableCell className="font-medium">{user.name}</TableCell>
                                                 <TableCell className="font-mono text-xs">{user.username}</TableCell>
@@ -165,6 +168,17 @@ export default function AdminYayasanUsers({ users }: { users: UserRow[] }) {
                                         ))}
                                     </TableBody>
                                 </Table>
+                                <ClientPagination
+                                    page={userPagination.page}
+                                    totalPages={userPagination.totalPages}
+                                    totalItems={userPagination.totalItems}
+                                    startItem={userPagination.startItem}
+                                    endItem={userPagination.endItem}
+                                    pageSize={userPagination.pageSize}
+                                    onPageChange={userPagination.setPage}
+                                    onPageSizeChange={userPagination.setPageSize}
+                                    unitLabel="akun"
+                                />
                             </div>
                         )}
                     </CardContent>

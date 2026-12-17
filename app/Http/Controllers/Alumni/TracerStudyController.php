@@ -18,7 +18,7 @@ class TracerStudyController extends Controller
 {
     public function index(Request $request): Response
     {
-        $alumnus = $request->user()->alumnus;
+        $alumnus = $request->user()->resolveAlumnus();
 
         if ($alumnus === null) {
             abort(403, 'Profil alumni tidak ditemukan.');
@@ -68,7 +68,7 @@ class TracerStudyController extends Controller
     {
         $this->authorize('fill', $period);
 
-        $alumnus = $request->user()->alumnus;
+        $alumnus = $request->user()->resolveAlumnus();
         $period->load(['educationUnit:id,code,name', 'questions.options']);
 
         $response = TracerStudyResponse::query()
@@ -112,7 +112,7 @@ class TracerStudyController extends Controller
     public function submit(SubmitTracerStudyResponseRequest $request, TracerStudyPeriod $period): RedirectResponse
     {
         $validated = $request->validated();
-        $alumnus = $request->user()->alumnus;
+        $alumnus = $request->user()->resolveAlumnus();
         $isFinalSubmit = $validated['action'] === 'submit';
         $answersPayload = (array) ($validated['answers'] ?? []);
 

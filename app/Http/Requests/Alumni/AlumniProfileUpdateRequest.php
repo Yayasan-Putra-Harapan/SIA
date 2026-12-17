@@ -11,7 +11,7 @@ class AlumniProfileUpdateRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $alumnus = $this->user()?->alumnus;
+        $alumnus = $this->user()?->resolveAlumnus();
 
         return $alumnus !== null && ($this->user()?->can('update', $alumnus) ?? false);
     }
@@ -25,7 +25,7 @@ class AlumniProfileUpdateRequest extends FormRequest
     public function rules(): array
     {
         $user = $this->user();
-        $alumnus = $user?->alumnus;
+        $alumnus = $user?->resolveAlumnus();
 
         return [
             'phone' => ['nullable', 'string', 'max:30'],

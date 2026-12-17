@@ -1,6 +1,8 @@
 import { LegalizationStatusBadge } from '@/components/alumni/legalization-status-badge';
+import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { PaginationBar } from '@/components/master-data/pagination-bar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -10,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem, type EducationUnitSummary, type PaginatedData } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
-import { BookOpen, Download, Eye, FileCheck2, Printer, Search } from 'lucide-react';
+import { BookOpen, Check, CheckCircle2, Download, Eye, FileCheck2, Printer, Search } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 
 interface LegalizationAdminRow {
@@ -90,41 +92,52 @@ export default function LegalizationAdminIndex({
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <FlashBanner />
 
-                <div className="flex flex-col justify-between gap-4 rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-sky-50/70 p-6 shadow-xs md:flex-row md:items-center dark:border-sky-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/30">
-                    <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300">
-                            <FileCheck2 className="h-5 w-5" />
-                            <span className="text-xs font-semibold uppercase tracking-wider">Layanan Alumni</span>
-                        </div>
-                        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                            Permohonan Legalisasi Dokumen
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Tinjau berkas pendukung, proses persetujuan, unggah hasil legalisasi, dan pantau audit
-                            status.
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2 print:hidden">
-                        {canManageDocumentTypes && (
-                            <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900">
-                                <Link href={route('alumni-admin.document-types.index')}>
-                                    <BookOpen className="mr-2 h-4 w-4 text-sky-600" />
-                                    Jenis Dokumen
-                                </Link>
+                <RoleHeroBanner
+                    className="print:hidden"
+                    badges={
+                        <Badge className="flex items-center gap-1.5 border-0 bg-white/20 text-white backdrop-blur-xs">
+                            <FileCheck2 className="h-3.5 w-3.5" />
+                            <span>Layanan &amp; Approval Alumni</span>
+                        </Badge>
+                    }
+                    title="Approval Permohonan Legalisasi Dokumen"
+                    description="Tinjau pengajuan legalisasi alumni, klik Setujui/Proses, dan unggah dokumen hasil legalisasi."
+                    actions={
+                        <div className="flex flex-wrap gap-2">
+                            {canManageDocumentTypes && (
+                                <Button
+                                    asChild
+                                    variant="secondary"
+                                    className="w-full rounded-xl bg-white/95 text-[#0F2D4A] hover:bg-white sm:w-auto"
+                                >
+                                    <Link href={route('alumni-admin.document-types.index')}>
+                                        <BookOpen className="mr-2 h-4 w-4 text-[#08A9E8]" />
+                                        Jenis Dokumen
+                                    </Link>
+                                </Button>
+                            )}
+                            <Button
+                                asChild
+                                variant="secondary"
+                                className="w-full rounded-xl border border-white/25 bg-white/15 text-white hover:bg-white/25 sm:w-auto"
+                            >
+                                <a href={route('alumni-admin.legalization.index', { ...buildParams(), export: 'csv' })}>
+                                    <Download className="mr-2 h-4 w-4" />
+                                    Export CSV
+                                </a>
                             </Button>
-                        )}
-                        <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900">
-                            <a href={route('alumni-admin.legalization.index', { ...buildParams(), export: 'csv' })}>
-                                <Download className="mr-2 h-4 w-4 text-sky-600" />
-                                Export CSV
-                            </a>
-                        </Button>
-                        <Button type="button" variant="outline" onClick={() => window.print()}>
-                            <Printer className="mr-2 h-4 w-4 text-sky-600" />
-                            Cetak
-                        </Button>
-                    </div>
-                </div>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => window.print()}
+                                className="w-full rounded-xl border border-white/25 bg-white/15 text-white hover:bg-white/25 sm:w-auto"
+                            >
+                                <Printer className="mr-2 h-4 w-4" />
+                                Cetak
+                            </Button>
+                        </div>
+                    }
+                />
 
                 <Card className="rounded-xl border-sky-100 shadow-xs print:hidden dark:border-sky-900/50">
                     <CardContent className="pt-5">
@@ -253,12 +266,49 @@ export default function LegalizationAdminIndex({
                                                     {new Date(row.last_status_changed_at).toLocaleString('id-ID')}
                                                 </TableCell>
                                                 <TableCell className="text-right print:hidden">
-                                                    <Button asChild size="sm" variant="ghost">
-                                                        <Link href={route('alumni-admin.legalization.show', row.id)}>
-                                                            <Eye className="mr-1 h-4 w-4 text-sky-600" />
-                                                            Proses
-                                                        </Link>
-                                                    </Button>
+                                                    <div className="flex justify-end gap-1">
+                                                        {(row.status === 'diajukan' || row.status === 'diproses') && (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                onClick={() =>
+                                                                    router.post(
+                                                                        route('alumni-admin.legalization.process', row.id),
+                                                                        { status: 'disetujui' },
+                                                                        { preserveScroll: true },
+                                                                    )
+                                                                }
+                                                                className="h-8 bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
+                                                            >
+                                                                <Check className="mr-1 h-3.5 w-3.5" />
+                                                                Setujui
+                                                            </Button>
+                                                        )}
+                                                        {row.status === 'disetujui' && (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() =>
+                                                                    router.post(
+                                                                        route('alumni-admin.legalization.process', row.id),
+                                                                        { status: 'selesai' },
+                                                                        { preserveScroll: true },
+                                                                    )
+                                                                }
+                                                                className="h-8 border-emerald-300 px-2.5 text-xs text-emerald-700 hover:bg-emerald-50"
+                                                            >
+                                                                <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                                                Selesai
+                                                            </Button>
+                                                        )}
+                                                        <Button asChild size="sm" variant="outline" className="h-8 px-2.5 text-xs">
+                                                            <Link href={route('alumni-admin.legalization.show', row.id)}>
+                                                                <Eye className="mr-1 h-3.5 w-3.5 text-[#08A9E8]" />
+                                                                Proses
+                                                            </Link>
+                                                        </Button>
+                                                    </div>
                                                 </TableCell>
                                             </TableRow>
                                         ))}

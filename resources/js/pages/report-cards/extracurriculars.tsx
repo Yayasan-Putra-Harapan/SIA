@@ -31,7 +31,10 @@ interface StudentExtracurricularRecord {
     status: 'pending' | 'approved' | 'rejected';
     rejection_reason: string | null;
     student: { id: number; nis: string | null; full_name: string; classroom: { name: string } | null } | null;
+    education_unit?: { id: number; code: string; name: string } | null;
     extracurricular: { id: number; name: string; coach_name: string | null } | null;
+    academic_year?: { id: number; name: string } | null;
+    semester?: { id: number; name: string } | null;
     reviewed_by_user?: { id: number; name: string } | null;
 }
 
@@ -48,6 +51,8 @@ interface ExtracurricularsPageProps {
     extracurriculars: ExtracurricularCatalogItem[];
     records: StudentExtracurricularRecord[];
     pendingCount: number;
+    pendingRecords?: StudentExtracurricularRecord[];
+    totalPendingCount?: number;
     selection: {
         education_unit_id: string;
         classroom_id: string;
@@ -94,9 +99,12 @@ export default function ExtracurricularsPage({
     extracurriculars,
     records,
     pendingCount,
+    pendingRecords = [],
+    totalPendingCount,
     selection,
     canManageCatalog,
 }: ExtracurricularsPageProps) {
+    const activePendingTotal = totalPendingCount ?? pendingCount;
     const [unitId, setUnitId] = useState(selection.education_unit_id);
     const [classroomId, setClassroomId] = useState(selection.classroom_id || 'all');
     const [yearId, setYearId] = useState(selection.academic_year_id);
@@ -216,9 +224,9 @@ export default function ExtracurricularsPage({
                                 <Sparkles className="h-3.5 w-3.5" />
                                 <span>Kegiatan Ekstrakurikuler &amp; ACC Pembina</span>
                             </Badge>
-                            {pendingCount > 0 && (
+                            {activePendingTotal > 0 && (
                                 <Badge className="border-0 bg-amber-400 text-amber-950">
-                                    {pendingCount} Menunggu ACC Guru
+                                    {activePendingTotal} Menunggu ACC Guru
                                 </Badge>
                             )}
                         </>
@@ -238,6 +246,129 @@ export default function ExtracurricularsPage({
                         </Button>
                     }
                 />
+
+                {/* Panel Khusus Approval Pengajuan Ekstrakurikuler Lintas Unit */}
+                <Card className={activePendingTotal > 0 ? 'border-amber-300 bg-amber-50/30 dark:border-amber-800/70 dark:bg-amber-950/20' : ''}>
+                    <CardHeader className="pb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <CardTitle className="flex items-center gap-2 text-base text-[#12618F] dark:text-sky-200">
+                                    <Clock className="h-4 w-4 text-amber-600" />
+                                    <span>Approval Pengajuan Ekstrakurikuler ({activePendingTotal} Menunggu ACC)</span>
+                                </CardTitle>
+                                <CardDescription>
+                                    Seluruh pengajuan ekstrakurikuler siswa dari semua unit/periode yang masih menunggu persetujuan admin atau guru pembina.
+                                </CardDescription>
+                            </div>
+                            {activePendingTotal > 0 && (
+                                <Badge className="bg-amber-500 text-white">{activePendingTotal} Pending</Badge>
+                            )}
+                        </div>
+                    </CardHeader>
+                    <CardContent>
+                        {pendingRecords.length === 0 ? (
+                            <p className="rounded-lg border border-dashed py-4 text-center text-sm text-muted-foreground">
+                                Tidak ada pengajuan ekstrakurikuler baru yang menunggu persetujuan saat ini.
+                            </p>
+                        ) : (
+                            <div className="overflow-x-auto rounded-lg border bg-white dark:bg-slate-950">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Siswa</TableHead>
+                                            <TableHead>Unit &amp; Kelas</TableHead>
+                                            <TableHead>Ekstrakurikuler</TableHead>
+                                            <TableHead>Catatan Siswa</TableHead>
+                                            <TableHead className="text-right">Approval</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {pendingRecords.map((rec) => (
+                                            <TableRow key={`pending-${rec.id}`}>
+                                                <TableCell>
+                                                    <p className="font-semibold">{rec.student?.full_name ?? '-'}</p>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        NIS: {rec.student?.nis ?? '-'}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="text-xs">
+                                                    <p className="font-medium">
+                                                        {rec.education_unit?.code ?? '-'} • {rec.student?.classroom?.name ?? '-'}
+                                                    </p>
+                                                    <p className="text-muted-foreground">
+                                                        {rec.academic_year?.name ?? '-'} • {rec.semester?.name ?? '-'}
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell className="font-medium">
+                                                    {rec.extracurricular?.name ?? '-'}
+                                                </TableCell>
+                                                <TableCell className="text-xs text-muted-foreground">
+                                                    {rec.participation_note || '-'}
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <div className="flex flex-wrap justify-end gap-1.5">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            className="bg-emerald-600 text-white hover:bg-emerald-700"
+                                                            onClick={() => approveRecord(rec)}
+                                                        >
+                                                            <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                                            ACC
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                                                            onClick={() => {
+                                                                setRejectingId(rec.id);
+                                                                setRejectReason('');
+                                                            }}
+                                                        >
+                                                            <XCircle className="mr-1 h-3.5 w-3.5" />
+                                                            Tolak
+                                                        </Button>
+                                                    </div>
+                                                    {rejectingId === rec.id && (
+                                                        <div className="mt-2 flex flex-col gap-1.5 text-left">
+                                                            <Input
+                                                                value={rejectReason}
+                                                                onChange={(e) => setRejectReason(e.target.value)}
+                                                                placeholder="Alasan penolakan..."
+                                                                className="h-8 text-xs"
+                                                            />
+                                                            <div className="flex justify-end gap-1.5">
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="destructive"
+                                                                    className="h-7 text-xs"
+                                                                    onClick={() => rejectRecord(rec.id)}
+                                                                >
+                                                                    Kirim Penolakan
+                                                                </Button>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    className="h-7 text-xs"
+                                                                    onClick={() => setRejectingId(null)}
+                                                                >
+                                                                    Batal
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
 
                 <Card>
                     <CardContent className="grid grid-cols-1 gap-3.5 pt-5 sm:grid-cols-2 lg:grid-cols-5">

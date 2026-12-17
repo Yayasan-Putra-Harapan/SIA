@@ -173,6 +173,10 @@ class SsoController extends Controller
             Auth::login($hydratedUser, true);
             $request->session()->regenerate();
 
+            if ($hydratedUser->hasRole(\App\Enums\UserRole::ALUMNI)) {
+                app(\App\Services\AlumniMdmSyncService::class)->syncForUser($hydratedUser);
+            }
+
             return redirect()->intended(route($hydratedUser->dashboardRoute(), absolute: false));
         }
 

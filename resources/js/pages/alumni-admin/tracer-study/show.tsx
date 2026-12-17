@@ -1,14 +1,24 @@
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
+import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem, type EducationUnitSummary } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, BarChart3, Download, Printer, RotateCcw } from 'lucide-react';
+import { ArrowLeft, BarChart3, ClipboardList, Download, Eye, Printer, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
 
 interface QuestionSummary {
     question_id: number;
@@ -18,6 +28,13 @@ interface QuestionSummary {
     average_score: number | null;
     distribution: Array<{ label: string; value: string; count: number; percentage: number }>;
     sample_texts: string[];
+}
+
+interface RespondentAnswerItem {
+    question_id: number;
+    question_text: string;
+    question_type: string;
+    answer_display: string;
 }
 
 interface RespondentRow {
@@ -30,6 +47,7 @@ interface RespondentRow {
     status: string;
     allow_revision: boolean;
     submitted_at: string | null;
+    answers?: RespondentAnswerItem[];
 }
 
 interface TracerStudyReportProps {
@@ -40,6 +58,13 @@ interface TracerStudyReportProps {
         is_active: boolean;
         target_graduation_years: string[] | null;
         education_unit: { code: string; name: string } | null;
+        questions?: Array<{
+            id: number;
+            question_text: string;
+            question_type: string;
+            is_required: boolean;
+            sort_order: number;
+        }>;
     };
     report: {
         target_count: number;
@@ -73,6 +98,8 @@ export default function TracerStudyAdminShow({
     canManage,
 }: TracerStudyReportProps) {
     const unitFilter = filters.education_unit_id || 'all';
+    const [selectedRespondent, setSelectedRespondent] = useState<RespondentRow | null>(null);
+    const respondentPagination = useClientPagination(report.responses, 12);
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -81,45 +108,59 @@ export default function TracerStudyAdminShow({
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <FlashBanner />
 
-                <div className="flex flex-col justify-between gap-4 rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-sky-50/70 p-6 shadow-xs md:flex-row md:items-center dark:border-sky-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/30">
-                    <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300">
-                            <BarChart3 className="h-5 w-5" />
-                            <span className="text-xs font-semibold uppercase tracking-wider">Rekapitulasi Tracer Study</span>
-                        </div>
-                        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{period.title}</h1>
-                        <p className="text-sm text-muted-foreground">
-                            {period.education_unit?.name ?? 'Seluruh Unit Yayasan'} • Sasaran:{' '}
-                            {period.target_graduation_years && period.target_graduation_years.length > 0
-                                ? `Lulusan ${period.target_graduation_years.join(', ')}`
-                                : 'Semua Angkatan'}
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2 print:hidden">
-                        <Button asChild variant="outline">
-                            <Link href={route('alumni-admin.tracer.index')}>
-                                <ArrowLeft className="mr-2 h-4 w-4" />
-                                Kembali
-                            </Link>
-                        </Button>
-                        <Button asChild variant="outline" className="border-sky-200 bg-white hover:bg-sky-50">
-                            <a
-                                href={route('alumni-admin.tracer.show', {
-                                    period: period.id,
-                                    education_unit_id: unitFilter !== 'all' ? unitFilter : undefined,
-                                    export: 'csv',
-                                })}
+                <RoleHeroBanner
+                    className="print:hidden"
+                    badges={
+                        <Badge className="flex items-center gap-1.5 border-0 bg-white/20 text-white backdrop-blur-xs">
+                            <BarChart3 className="h-3.5 w-3.5" />
+                            <span>Isian &amp; Rekap Tracer Study</span>
+                        </Badge>
+                    }
+                    title={period.title}
+                    description={`${period.education_unit?.name ?? 'Seluruh Unit Yayasan'} • Sasaran: ${
+                        period.target_graduation_years && period.target_graduation_years.length > 0
+                            ? `Lulusan ${period.target_graduation_years.join(', ')}`
+                            : 'Semua Angkatan'
+                    }`}
+                    actions={
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                asChild
+                                variant="secondary"
+                                className="w-full rounded-xl border border-white/25 bg-white/15 text-white hover:bg-white/25 sm:w-auto"
                             >
-                                <Download className="mr-2 h-4 w-4 text-sky-600" />
-                                Export CSV
-                            </a>
-                        </Button>
-                        <Button type="button" variant="outline" onClick={() => window.print()}>
-                            <Printer className="mr-2 h-4 w-4 text-sky-600" />
-                            Cetak
-                        </Button>
-                    </div>
-                </div>
+                                <Link href={route('alumni-admin.tracer.index')}>
+                                    <ArrowLeft className="mr-2 h-4 w-4" />
+                                    Kembali
+                                </Link>
+                            </Button>
+                            <Button
+                                asChild
+                                variant="secondary"
+                                className="w-full rounded-xl bg-white/95 text-[#0F2D4A] hover:bg-white sm:w-auto"
+                            >
+                                <a
+                                    href={route('alumni-admin.tracer.show', {
+                                        period: period.id,
+                                        education_unit_id: unitFilter !== 'all' ? unitFilter : undefined,
+                                        export: 'csv',
+                                    })}
+                                >
+                                    <Download className="mr-2 h-4 w-4 text-[#08A9E8]" />
+                                    Download CSV Isian
+                                </a>
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={() => window.print()}
+                                className="w-full rounded-xl border border-white/25 bg-[#08A9E8] text-white shadow-sm hover:bg-[#0694cc] sm:w-auto"
+                            >
+                                <Printer className="mr-2 h-4 w-4" />
+                                Cetak / PDF
+                            </Button>
+                        </div>
+                    }
+                />
 
                 {isFoundationAdmin && (
                     <Card className="rounded-xl border-sky-100 shadow-xs print:hidden dark:border-sky-900/50">
@@ -232,72 +273,179 @@ export default function TracerStudyAdminShow({
                     </div>
                 )}
 
+                {period.questions && period.questions.length > 0 && (
+                    <Card className="rounded-xl border-[#DDF4FF] shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <CardHeader className="pb-2">
+                            <CardTitle className="flex items-center gap-2 text-base text-[#12618F] dark:text-sky-300">
+                                <ClipboardList className="h-4 w-4 text-[#08A9E8]" />
+                                <span>Daftar Pertanyaan Kuesioner ({period.questions.length} Item)</span>
+                            </CardTitle>
+                            <CardDescription>
+                                Pertanyaan ini muncul pada menu Tracer Study di akun masing-masing alumni.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <ol className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                                {period.questions.map((q, idx) => (
+                                    <li
+                                        key={q.id}
+                                        className="rounded-lg border border-[#DDF4FF] bg-[#F4FAFD]/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/60"
+                                    >
+                                        <span className="font-semibold text-[#0F2D4A] dark:text-slate-100">
+                                            {idx + 1}. {q.question_text}
+                                        </span>
+                                        {q.is_required && (
+                                            <span className="ml-1.5 text-[10px] font-medium text-rose-600">*Wajib</span>
+                                        )}
+                                    </li>
+                                ))}
+                            </ol>
+                        </CardContent>
+                    </Card>
+                )}
+
                 <Card className="rounded-xl border-sky-100 shadow-xs dark:border-sky-900/50">
-                    <CardHeader>
-                        <CardTitle className="text-base">Daftar Partisipan ({report.responses.length})</CardTitle>
+                    <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <CardTitle className="text-base">
+                                Daftar Partisipan &amp; Isian Responden ({report.responses.length})
+                            </CardTitle>
+                            <CardDescription>
+                                Klik &ldquo;Lihat Isian&rdquo; untuk membaca seluruh jawaban alumni atau unduh CSV di atas.
+                            </CardDescription>
+                        </div>
                     </CardHeader>
                     <CardContent>
                         {report.responses.length === 0 ? (
                             <p className="text-sm text-muted-foreground">Belum ada pengisian tersimpan.</p>
                         ) : (
-                            <Table>
-                                <TableHeader>
-                                    <TableRow className="bg-sky-50/60 dark:bg-slate-900/60">
-                                        <TableHead>Alumni</TableHead>
-                                        <TableHead>Unit / Angkatan</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead>Waktu Kirim</TableHead>
-                                        <TableHead className="text-right print:hidden">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {report.responses.map((row) => (
-                                        <TableRow key={row.id}>
-                                            <TableCell>
-                                                <div className="font-medium">{row.alumnus_name ?? '-'}</div>
-                                                <div className="text-xs text-muted-foreground">NIS: {row.nis ?? '-'}</div>
-                                            </TableCell>
-                                            <TableCell className="text-xs">
-                                                {row.unit_code ?? '-'} • {row.graduation_year ?? '-'}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Badge variant={row.status === 'submitted' ? 'default' : 'outline'}>
-                                                    {row.status === 'submitted' ? 'Final' : 'Draf'}
-                                                </Badge>
-                                                {row.allow_revision && (
-                                                    <Badge variant="outline" className="ml-1 border-amber-300 text-amber-700">
-                                                        Revisi Dibuka
-                                                    </Badge>
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="text-xs">{row.submitted_at ?? '-'}</TableCell>
-                                            <TableCell className="text-right print:hidden">
-                                                {canManage && row.status === 'submitted' && !row.allow_revision && (
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() =>
-                                                            router.patch(
-                                                                route('alumni-admin.tracer.grant-revision', {
-                                                                    period: period.id,
-                                                                    response: row.id,
-                                                                })
-                                                            )
-                                                        }
-                                                    >
-                                                        <RotateCcw className="mr-1 h-3.5 w-3.5 text-sky-600" />
-                                                        Izinkan Revisi
-                                                    </Button>
-                                                )}
-                                            </TableCell>
+                            <div className="overflow-x-auto">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow className="bg-sky-50/60 dark:bg-slate-900/60">
+                                            <TableHead>Alumni</TableHead>
+                                            <TableHead>Unit / Angkatan</TableHead>
+                                            <TableHead>Ringkasan Isian</TableHead>
+                                            <TableHead>Status</TableHead>
+                                            <TableHead>Waktu Kirim</TableHead>
+                                            <TableHead className="text-right print:hidden">Aksi</TableHead>
                                         </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {respondentPagination.pageItems.map((row) => (
+                                            <TableRow key={row.id}>
+                                                <TableCell>
+                                                    <div className="font-medium">{row.alumnus_name ?? '-'}</div>
+                                                    <div className="text-xs text-muted-foreground">NIS: {row.nis ?? '-'}</div>
+                                                </TableCell>
+                                                <TableCell className="text-xs">
+                                                    {row.unit_code ?? '-'} • {row.graduation_year ?? '-'}
+                                                </TableCell>
+                                                <TableCell className="max-w-xs text-xs text-muted-foreground">
+                                                    {row.answers && row.answers.length > 0 ? (
+                                                        <div className="space-y-0.5">
+                                                            {row.answers.slice(0, 2).map((ans) => (
+                                                                <p key={ans.question_id} className="truncate">
+                                                                    <strong className="text-[#0F2D4A] dark:text-slate-200">
+                                                                        {ans.question_text}:
+                                                                    </strong>{' '}
+                                                                    {ans.answer_display}
+                                                                </p>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        '-'
+                                                    )}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Badge variant={row.status === 'submitted' ? 'default' : 'outline'}>
+                                                        {row.status === 'submitted' ? 'Final' : 'Draf'}
+                                                    </Badge>
+                                                    {row.allow_revision && (
+                                                        <Badge variant="outline" className="ml-1 border-amber-300 text-amber-700">
+                                                            Revisi Dibuka
+                                                        </Badge>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell className="text-xs">{row.submitted_at ?? '-'}</TableCell>
+                                                <TableCell className="text-right print:hidden">
+                                                    <div className="flex justify-end gap-1">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => setSelectedRespondent(row)}
+                                                            className="h-8 px-2.5 text-xs"
+                                                        >
+                                                            <Eye className="mr-1 h-3.5 w-3.5 text-[#08A9E8]" />
+                                                            Lihat Isian
+                                                        </Button>
+                                                        {canManage && row.status === 'submitted' && !row.allow_revision && (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() =>
+                                                                    router.patch(
+                                                                        route('alumni-admin.tracer.grant-revision', {
+                                                                            period: period.id,
+                                                                            response: row.id,
+                                                                        }),
+                                                                    )
+                                                                }
+                                                            >
+                                                                <RotateCcw className="mr-1 h-3.5 w-3.5 text-sky-600" />
+                                                                Izinkan Revisi
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                                <ClientPagination
+                                    page={respondentPagination.page}
+                                    totalPages={respondentPagination.totalPages}
+                                    totalItems={respondentPagination.totalItems}
+                                    startItem={respondentPagination.startItem}
+                                    endItem={respondentPagination.endItem}
+                                    pageSize={respondentPagination.pageSize}
+                                    onPageChange={respondentPagination.setPage}
+                                    onPageSizeChange={respondentPagination.setPageSize}
+                                    unitLabel="responden"
+                                />
+                            </div>
                         )}
                     </CardContent>
                 </Card>
+
+                <Dialog open={selectedRespondent !== null} onOpenChange={(open) => !open && setSelectedRespondent(null)}>
+                    <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+                        <DialogHeader>
+                            <DialogTitle>Isian Tracer Study — {selectedRespondent?.alumnus_name}</DialogTitle>
+                            <DialogDescription>
+                                {selectedRespondent?.unit_code ?? '-'} • Angkatan {selectedRespondent?.graduation_year ?? '-'} • Dikirim{' '}
+                                {selectedRespondent?.submitted_at ?? 'Draf'}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="space-y-3 py-2 text-sm">
+                            {(selectedRespondent?.answers ?? []).map((ans, idx) => (
+                                <div
+                                    key={ans.question_id}
+                                    className="rounded-xl border border-[#DDF4FF] bg-[#F4FAFD]/70 p-3 dark:border-slate-800 dark:bg-slate-900"
+                                >
+                                    <p className="text-xs font-semibold text-[#12618F] dark:text-sky-300">
+                                        {idx + 1}. {ans.question_text}
+                                    </p>
+                                    <p className="mt-1 text-sm font-medium text-[#0F2D4A] dark:text-slate-100">
+                                        {ans.answer_display}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    </DialogContent>
+                </Dialog>
             </div>
         </AppLayout>
     );

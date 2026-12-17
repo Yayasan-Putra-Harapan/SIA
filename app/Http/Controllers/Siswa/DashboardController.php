@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Siswa;
 
 use App\Enums\ReportCardStatus;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Students\StudentSelfUpdateRequest;
 use App\Models\AcademicYear;
@@ -20,6 +21,7 @@ use App\Services\DashboardSummaryService;
 use App\Services\MasterData\MdmRepository;
 use App\Services\ReportCardService;
 use App\Services\ScheduleService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -92,17 +94,27 @@ class DashboardController extends Controller
         }
 
         $validated = $request->validated();
-        if ($this->mdmRepository->isLiveMode()) {
-            return back()->with('success', 'Permintaan pembaruan kontak dicatat. Data induk siswa dikelola terpusat di MDM.');
-        }
-
-        $photoPath = $student->photo_path;
+        $photoPath = $this->findLocalPhotoPath((int) $student->id) ?? $student->photo_path;
 
         if ($request->hasFile('photo')) {
-            if ($photoPath !== null && Storage::disk('local')->exists($photoPath)) {
-                Storage::disk('local')->delete($photoPath);
-            }
-            $photoPath = $request->file('photo')->store('student-photos', 'local');
+            $this->deleteLocalPhotos((int) $student->id, $student->photo_path);
+            $extension = strtolower($request->file('photo')->getClientOriginalExtension() ?: 'jpg');
+            $photoPath = $request->file('photo')->storeAs(
+                'student-photos',
+                'student_' . $student->id . '.' . $extension,
+                'local',
+            );
+        }
+
+        if ($this->mdmRepository->isLiveMode()) {
+            $overridePath = $this->localProfileOverridePath((int) $student->id);
+            Storage::disk('local')->put($overridePath, json_encode([
+                'phone' => $validated['phone'] ?? null,
+                'address' => $validated['address'] ?? null,
+                'photo_path' => $photoPath,
+            ], JSON_UNESCAPED_UNICODE));
+
+            return back()->with('success', 'Foto profil dan kontak pribadi Anda berhasil diperbarui.');
         }
 
         $student->update([
@@ -114,15 +126,31 @@ class DashboardController extends Controller
         return back()->with('success', 'Profil dan kontak pribadi Anda berhasil diperbarui.');
     }
 
-    public function photo(Request $request, Student $student): BinaryFileResponse
+    public function photo(Request $request, Student|int|string $student): BinaryFileResponse
     {
-        $this->authorize('view', $student);
+        $studentId = $student instanceof Student ? (int) $student->id : (int) $student;
+        $user = $request->user();
 
-        if ($student->photo_path === null || ! Storage::disk('local')->exists($student->photo_path)) {
+        if ($user !== null && $user->hasRole(UserRole::SISWA)) {
+            $ownStudent = $user->resolveStudent();
+            if ($ownStudent === null || (int) $ownStudent->id !== $studentId) {
+                abort(403, 'Anda tidak berhak melihat foto siswa ini.');
+            }
+            $model = $ownStudent;
+        } else {
+            $model = Student::query()->find($studentId) ?? $this->mdmRepository->findStudent($studentId);
+            if ($model === null) {
+                abort(404, 'Data siswa tidak ditemukan.');
+            }
+            $this->authorize('view', $model);
+        }
+
+        $photoPath = $this->findLocalPhotoPath($studentId, $model->photo_path);
+        if ($photoPath === null || ! Storage::disk('local')->exists($photoPath)) {
             abort(404, 'Foto siswa tidak ditemukan.');
         }
 
-        return response()->file(Storage::disk('local')->path($student->photo_path));
+        return response()->file(Storage::disk('local')->path($photoPath));
     }
 
     public function requestProfileFix(Request $request): RedirectResponse
@@ -172,10 +200,13 @@ class DashboardController extends Controller
         $selectedSemesterId = (int) ($request->integer('semester_id') ?: ($activeSemester?->id ?? 0));
 
         $summary = null;
-        $historicalGrades = [];
+        $historicalGrades = collect();
 
-        if ($student !== null && $selectedYearId > 0 && $selectedSemesterId > 0) {
-            $summary = $this->gradeService->calculateStudentSemesterSummary($student, $selectedYearId, $selectedSemesterId);
+        if ($student !== null) {
+            if ($selectedYearId > 0 && $selectedSemesterId > 0) {
+                $summary = $this->gradeService->calculateStudentSemesterSummary($student, $selectedYearId, $selectedSemesterId);
+            }
+
             $historicalGrades = Grade::query()
                 ->with(['subject:id,code,name', 'classroom:id,name,academic_year', 'academicYear:id,name', 'semester:id,type,name'])
                 ->where('student_id', $student->id)
@@ -184,6 +215,51 @@ class DashboardController extends Controller
                 ->orderBy('subject_id')
                 ->get();
         }
+
+        $gradeGroups = $historicalGrades
+            ->groupBy(fn (Grade $grade): string => implode('-', [
+                (int) $grade->academic_year_id,
+                (int) $grade->classroom_id,
+                (int) $grade->semester_id,
+            ]))
+            ->map(function (Collection $items, string $groupKey) use ($student): array {
+                /** @var Grade $first */
+                $first = $items->first();
+                $scored = $items->filter(fn (Grade $g): bool => $g->final_score !== null);
+
+                return [
+                    'group_key' => $groupKey,
+                    'academic_year_id' => (int) $first->academic_year_id,
+                    'academic_year_name' => $first->academicYear?->name
+                        ?? $first->classroom?->academic_year
+                        ?? ('Tahun Ajaran #' . $first->academic_year_id),
+                    'classroom_id' => (int) $first->classroom_id,
+                    'classroom_name' => $first->classroom?->name
+                        ?? $student?->classroom?->name
+                        ?? ('Kelas #' . $first->classroom_id),
+                    'semester_id' => (int) $first->semester_id,
+                    'semester_name' => $first->semester?->name
+                        ?? ('Semester ' . ucfirst((string) ($first->semester?->type ?? $first->semester_id))),
+                    'semester_type' => $first->semester?->type ?? null,
+                    'subject_count' => $items->count(),
+                    'graded_count' => $scored->count(),
+                    'passed_count' => $scored->filter(fn (Grade $g): bool => (bool) $g->is_passed)->count(),
+                    'below_kkm_count' => $scored->filter(fn (Grade $g): bool => ! (bool) $g->is_passed)->count(),
+                    'average_score' => $scored->isNotEmpty() ? round((float) $scored->avg('final_score'), 2) : null,
+                    'grades' => $items->map(fn (Grade $g): array => [
+                        'id' => $g->id,
+                        'subject_code' => $g->subject?->code ?? '-',
+                        'subject_name' => $g->subject?->name ?? ('Mata Pelajaran #' . $g->subject_id),
+                        'final_score' => $g->final_score !== null ? (float) $g->final_score : null,
+                        'kkm_snapshot' => (float) $g->kkm_snapshot,
+                        'is_passed' => (bool) $g->is_passed,
+                        'notes' => $g->notes,
+                    ])->values()->all(),
+                ];
+            })
+            ->sortByDesc(fn (array $group): string => sprintf('%06d-%06d-%06d', $group['academic_year_id'], $group['semester_id'], $group['classroom_id']))
+            ->values()
+            ->all();
 
         return Inertia::render('siswa/grades', [
             'student' => $student,
@@ -194,6 +270,7 @@ class DashboardController extends Controller
             ],
             'summary' => $summary,
             'historicalGrades' => $historicalGrades,
+            'gradeGroups' => $gradeGroups,
         ]);
     }
 
@@ -218,7 +295,7 @@ class DashboardController extends Controller
         $selectedMonth = trim((string) $request->string('month')) ?: now()->format('Y-m');
 
         $summary = null;
-        $records = [];
+        $records = collect();
 
         if ($student !== null) {
             $periodParams = [
@@ -247,6 +324,42 @@ class DashboardController extends Controller
                 ->get();
         }
 
+        $monthlySummaries = $records
+            ->groupBy(fn (Attendance $record): string => $record->attendance_date->format('Y-m'))
+            ->map(function (Collection $items, string $monthKey): array {
+                $distinct = $items->keyBy(fn (Attendance $record): string => $record->attendance_date->format('Y-m-d'));
+                $hadirCount = $distinct->where('status', 'hadir')->count();
+                $sakitCount = $distinct->where('status', 'sakit')->count();
+                $izinCount = $distinct->where('status', 'izin')->count();
+                $alpaCount = $distinct->where('status', 'alpa')->count();
+                $absentCount = $sakitCount + $izinCount + $alpaCount;
+                $validDaysCount = $distinct->count();
+                $percentage = $validDaysCount > 0 ? round(($hadirCount / $validDaysCount) * 100, 1) : null;
+
+                return [
+                    'month_key' => $monthKey,
+                    'month_label' => Carbon::createFromFormat('Y-m', $monthKey)->locale('id')->translatedFormat('F Y'),
+                    'hadir_count' => $hadirCount,
+                    'sakit_count' => $sakitCount,
+                    'izin_count' => $izinCount,
+                    'alpa_count' => $alpaCount,
+                    'absent_count' => $absentCount,
+                    'valid_days_count' => $validDaysCount,
+                    'attendance_percentage' => $percentage,
+                    'records' => $items->map(fn (Attendance $row): array => [
+                        'id' => $row->id,
+                        'attendance_date' => $row->attendance_date->format('Y-m-d'),
+                        'status' => $row->status,
+                        'notes' => $row->notes,
+                        'classroom_name' => $row->classroom?->name ?? '-',
+                        'recorded_by_name' => $row->recordedByUser?->name ?? 'Sistem',
+                    ])->values()->all(),
+                ];
+            })
+            ->sortByDesc('month_key')
+            ->values()
+            ->all();
+
         return Inertia::render('siswa/attendance', [
             'student' => $student,
             'academicYears' => $academicYears,
@@ -259,6 +372,7 @@ class DashboardController extends Controller
             ],
             'summary' => $summary,
             'records' => $records,
+            'monthlySummaries' => $monthlySummaries,
         ]);
     }
 
@@ -473,6 +587,25 @@ class DashboardController extends Controller
                 'entryAcademicYear',
                 'guardian',
             ]);
+        } else {
+            $override = $this->readLocalProfileOverride((int) $student->id);
+            if ($override !== []) {
+                if (array_key_exists('phone', $override) && $override['phone'] !== null) {
+                    $student->phone = $override['phone'];
+                }
+                if (array_key_exists('address', $override) && $override['address'] !== null) {
+                    $student->address = $override['address'];
+                }
+                if (! empty($override['photo_path'])) {
+                    $student->photo_path = $override['photo_path'];
+                }
+            }
+            if (blank($student->photo_path)) {
+                $localPhoto = $this->findLocalPhotoPath((int) $student->id);
+                if ($localPhoto !== null) {
+                    $student->photo_path = $localPhoto;
+                }
+            }
         }
 
         return $student;
@@ -505,14 +638,77 @@ class DashboardController extends Controller
 
     private function resolvePhotoUrl(?Student $student): ?string
     {
-        if ($student === null || blank($student->photo_path)) {
+        if ($student === null) {
             return null;
         }
 
-        if (str_starts_with((string) $student->photo_path, 'http')) {
+        $localPath = $this->findLocalPhotoPath((int) $student->id, $student->photo_path);
+        if ($localPath !== null) {
+            $version = Storage::disk('local')->lastModified($localPath);
+
+            return route('siswa.photo', $student->id) . '?v=' . $version;
+        }
+
+        if (! blank($student->photo_path) && str_starts_with((string) $student->photo_path, 'http')) {
             return (string) $student->photo_path;
         }
 
-        return route('siswa.photo', $student->id) . '?v=' . $student->updated_at?->timestamp;
+        return null;
+    }
+
+    private function findLocalPhotoPath(int $studentId, ?string $explicitPath = null): ?string
+    {
+        if ($explicitPath !== null && $explicitPath !== '' && ! str_starts_with($explicitPath, 'http')) {
+            if (Storage::disk('local')->exists($explicitPath)) {
+                return $explicitPath;
+            }
+        }
+
+        if (Storage::disk('local')->exists('student-photos')) {
+            foreach (Storage::disk('local')->files('student-photos') as $file) {
+                if (str_starts_with(basename($file), 'student_' . $studentId . '.')) {
+                    return $file;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function deleteLocalPhotos(int $studentId, ?string $explicitPath = null): void
+    {
+        if ($explicitPath !== null && $explicitPath !== '' && ! str_starts_with($explicitPath, 'http')) {
+            if (Storage::disk('local')->exists($explicitPath)) {
+                Storage::disk('local')->delete($explicitPath);
+            }
+        }
+
+        if (Storage::disk('local')->exists('student-photos')) {
+            foreach (Storage::disk('local')->files('student-photos') as $file) {
+                if (str_starts_with(basename($file), 'student_' . $studentId . '.')) {
+                    Storage::disk('local')->delete($file);
+                }
+            }
+        }
+    }
+
+    private function localProfileOverridePath(int $studentId): string
+    {
+        return 'student-photos/profile_' . $studentId . '.json';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function readLocalProfileOverride(int $studentId): array
+    {
+        $path = $this->localProfileOverridePath($studentId);
+        if (! Storage::disk('local')->exists($path)) {
+            return [];
+        }
+
+        $decoded = json_decode((string) Storage::disk('local')->get($path), true);
+
+        return is_array($decoded) ? $decoded : [];
     }
 }

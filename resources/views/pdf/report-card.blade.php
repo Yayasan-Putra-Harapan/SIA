@@ -1,21 +1,32 @@
 <!DOCTYPE html>
 <html lang="id">
+@php
+    $subjectCount = count($document['subjects'] ?? []);
+    $isDense = $subjectCount >= 9 || !empty($document['template']['show_grade_description']) || count($document['extracurriculars'] ?? []) >= 3;
+    $isVeryDense = $subjectCount >= 13;
+    $pageMargin = $isVeryDense ? '6.5mm 9mm 7mm 9mm' : ($isDense ? '8mm 10mm 8.5mm 10mm' : '10mm 12mm 10mm 12mm');
+    $bodyFontSize = $isVeryDense ? '7.2pt' : ($isDense ? '7.6pt' : '8.2pt');
+    $tableFontSize = $isVeryDense ? '7pt' : ($isDense ? '7.4pt' : '7.8pt');
+    $cellPad = $isVeryDense ? '1.8px 4px' : ($isDense ? '2.2px 4.5px' : '3px 5px');
+    $sigHeight = $isVeryDense ? '28px' : ($isDense ? '34px' : '42px');
+@endphp
 <head>
     <meta charset="UTF-8">
     <title>Rapor {{ $document['student']['full_name'] }} - {{ $document['academic_period']['semester_name'] }}</title>
     <style>
         @page {
             size: A4 portrait;
-            margin: 10mm 12mm 11mm 12mm;
+            margin: {{ $pageMargin }};
         }
 
         body {
             font-family: "DejaVu Sans", sans-serif;
-            font-size: 8.2pt;
-            line-height: 1.3;
-            color: #0F2D4A;
+            font-size: {{ $bodyFontSize }};
+            line-height: 1.25;
+            color: #000000;
             margin: 0;
             padding: 0;
+            background-color: #FFFFFF;
         }
 
         .avoid-break {
@@ -25,7 +36,7 @@
         .kop-table {
             width: 100%;
             border-collapse: collapse;
-            border-bottom: 2px solid #12618F;
+            border-bottom: 2px solid #000000;
             margin-bottom: 6px;
         }
 
@@ -51,20 +62,20 @@
             font-size: 8pt;
             font-weight: bold;
             letter-spacing: 0.4px;
-            color: #12618F;
+            color: #000000;
             text-transform: uppercase;
         }
 
         .kop-school {
             font-size: 11.5pt;
             font-weight: bold;
-            color: #0F2D4A;
+            color: #000000;
             margin-top: 1px;
         }
 
         .kop-address {
             font-size: 7.4pt;
-            color: #475569;
+            color: #333333;
             margin-top: 1px;
         }
 
@@ -72,32 +83,32 @@
             text-align: center;
             margin: 5px 0 8px 0;
             padding: 4px 8px;
-            background-color: #DDF4FF;
-            border: 1px solid #08A9E8;
-            border-radius: 3px;
+            background-color: #F3F4F6;
+            border: 1px solid #000000;
+            border-radius: 2px;
         }
 
         .doc-title {
             font-size: 10pt;
             font-weight: bold;
             letter-spacing: 0.4px;
-            color: #12618F;
+            color: #000000;
             text-transform: uppercase;
             margin: 0;
         }
 
         .doc-subtitle {
             font-size: 7.6pt;
-            color: #0F2D4A;
+            color: #111111;
             margin-top: 1px;
         }
 
         .section-heading {
             font-size: 8.2pt;
             font-weight: bold;
-            color: #12618F;
+            color: #000000;
             text-transform: uppercase;
-            border-left: 3px solid #08A9E8;
+            border-left: 3px solid #000000;
             padding-left: 6px;
             margin: 7px 0 4px 0;
         }
@@ -112,54 +123,55 @@
         .identity-table td {
             padding: 2px 4px;
             vertical-align: top;
-            border-bottom: 1px solid #E2E8F0;
+            border-bottom: 1px solid #D1D5DB;
         }
 
         .identity-label {
             width: 17%;
-            color: #475569;
+            color: #111111;
             font-weight: bold;
         }
 
         .identity-colon {
             width: 2%;
-            color: #475569;
+            color: #111111;
         }
 
         .identity-value {
             width: 31%;
-            color: #0F2D4A;
+            color: #000000;
         }
 
         .data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 6px;
-            font-size: 7.8pt;
+            margin-bottom: 5px;
+            font-size: {{ $tableFontSize }};
         }
 
         .data-table thead th {
-            background-color: #DDF4FF;
-            color: #12618F;
+            background-color: #F3F4F6;
+            color: #000000;
             font-weight: bold;
-            border: 1px solid #94A3B8;
-            padding: 3.5px 5px;
+            border: 1px solid #000000;
+            padding: {{ $cellPad }};
             text-align: left;
         }
 
         .data-table tbody td {
-            border: 1px solid #CBD5E1;
-            padding: 3px 5px;
+            border: 1px solid #000000;
+            padding: {{ $cellPad }};
             vertical-align: top;
+            color: #000000;
         }
 
         .data-table tbody tr:nth-child(even) td {
-            background-color: #F8FCFF;
+            background-color: #FFFFFF;
         }
 
         .group-row td {
-            background-color: #EDF8FF !important;
-            color: #12618F;
+            background-color: #F3F4F6 !important;
+            color: #000000;
             font-weight: bold;
             font-size: 7.6pt;
         }
@@ -169,7 +181,7 @@
         }
 
         .muted {
-            color: #64748B;
+            color: #4B5563;
             font-style: italic;
         }
 
@@ -177,8 +189,8 @@
             width: 100%;
             border-collapse: collapse;
             font-size: 7.8pt;
-            background-color: #F4FAFD;
-            border: 1px solid #CBD5E1;
+            background-color: #F9FAFB;
+            border: 1px solid #000000;
             margin-bottom: 6px;
         }
 
@@ -197,11 +209,11 @@
         }
 
         .box-panel {
-            border: 1px solid #CBD5E1;
+            border: 1px solid #000000;
             background-color: #FFFFFF;
             padding: 5px 8px;
             margin-bottom: 6px;
-            border-radius: 3px;
+            border-radius: 2px;
             font-size: 7.8pt;
         }
 
@@ -221,32 +233,32 @@
         }
 
         .signature-space {
-            height: 44px;
+            height: {{ $sigHeight }};
         }
 
         .signature-name {
             font-weight: bold;
             text-decoration: underline;
-            color: #0F2D4A;
+            color: #000000;
         }
 
         .badge-status {
             display: inline-block;
             padding: 1px 5px;
-            border-radius: 3px;
+            border-radius: 2px;
             font-size: 7.2pt;
             font-weight: bold;
-            border: 1px solid #08A9E8;
-            color: #12618F;
-            background-color: #DDF4FF;
+            border: 1px solid #000000;
+            color: #000000;
+            background-color: #FFFFFF;
         }
 
         .footer-line {
             margin-top: 8px;
-            border-top: 1px solid #CBD5E1;
+            border-top: 1px solid #000000;
             padding-top: 3px;
             font-size: 7pt;
-            color: #64748B;
+            color: #333333;
         }
     </style>
 </head>
@@ -488,7 +500,7 @@
                                             <td class="text-center">{{ $ext['predicate'] }}</td>
                                             <td>
                                                 {{ $ext['description'] !== '-' ? $ext['description'] : $ext['participation_note'] }}
-                                                <span style="color:#475569;">({{ $ext['coach_name'] }})</span>
+                                                <span style="color:#333333;">({{ $ext['coach_name'] }})</span>
                                             </td>
                                         </tr>
                                     @endforeach
@@ -547,7 +559,7 @@
     @endif
 
     @if($tpl['show_promotion_decision'])
-        <div class="box-panel" style="background-color: #F4FAFD; padding: 4px 8px;">
+        <div class="box-panel" style="background-color: #F9FAFB; padding: 4px 8px;">
             <strong>Keputusan Sekolah:</strong>
             @if(($promotion['status'] ?? 'belum_ditetapkan') === 'belum_ditetapkan')
                 <span class="muted">Belum ditetapkan oleh pihak sekolah yang berwenang.</span>
@@ -587,7 +599,7 @@
                 <div class="signature-space"></div>
                 <div class="signature-name">{{ $tpl['principal_name'] }}</div>
                 @if(!empty($tpl['principal_nip']))
-                    <div style="font-size: 7.2pt; color: #475569;">NIP. {{ $tpl['principal_nip'] }}</div>
+                    <div style="font-size: 7.2pt; color: #333333;">NIP. {{ $tpl['principal_nip'] }}</div>
                 @endif
             </td>
         </tr>

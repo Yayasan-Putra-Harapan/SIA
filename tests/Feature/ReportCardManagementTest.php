@@ -472,6 +472,17 @@ class ReportCardManagementTest extends TestCase
         $record = StudentExtracurricular::query()->where('student_id', $student->id)->firstOrFail();
         $this->assertSame('pending', $record->status);
 
+        // Admin Yayasan melihat pengajuan pending di panel Approval Ekstrakurikuler tanpa harus pilih filter unit dulu
+        $adminYayasan = User::factory()->withRole(UserRole::ADMIN_YAYASAN)->create();
+        $this->actingAs($adminYayasan)
+            ->get(route('extracurriculars.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('report-cards/extracurriculars')
+                ->where('totalPendingCount', 1)
+                ->has('pendingRecords', 1)
+            );
+
         // Siswa tidak boleh meng-ACC sendiri
         $this->actingAs($siswaUser)
             ->patch(route('extracurriculars.records.review', $record->id), [
@@ -509,6 +520,23 @@ class ReportCardManagementTest extends TestCase
         $this->actingAs($siswaUser)
             ->get(route('siswa.photo', $student->id))
             ->assertOk();
+
+        // Halaman nilai akademik & absensi siswa menyediakan pengelompokan per kelas/semester dan per bulan
+        $this->actingAs($siswaUser)
+            ->get(route('siswa.grades'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('siswa/grades')
+                ->has('gradeGroups')
+            );
+
+        $this->actingAs($siswaUser)
+            ->get(route('siswa.attendance'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('siswa/attendance')
+                ->has('monthlySummaries')
+            );
 
         $this->actingAs($siswaUser)
             ->post(route('siswa.profile.fix'), [

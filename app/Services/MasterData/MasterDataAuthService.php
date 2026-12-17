@@ -82,6 +82,10 @@ class MasterDataAuthService
 
         Auth::login($hydratedUser, $remember);
 
+        if ($hydratedUser->hasRole(\App\Enums\UserRole::ALUMNI)) {
+            app(\App\Services\AlumniMdmSyncService::class)->syncForUser($hydratedUser);
+        }
+
         return $hydratedUser;
     }
 

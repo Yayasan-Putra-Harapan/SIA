@@ -96,7 +96,23 @@ class GradeController extends Controller
                 ->get(['id', 'education_unit_id', 'name', 'is_active']);
         }
 
-        $allFilteredGrades = GradeQueryBuilder::build($request)->get();
+        $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+        $activeSemester = $activeYear?->semesters->firstWhere('is_active', true) ?? $activeYear?->semesters->first();
+
+        $effectiveRequest = clone $request;
+        $yearParam = $request->has('academic_year_id')
+            ? (string) $request->string('academic_year_id')
+            : ($activeYear ? (string) $activeYear->id : 'all');
+        $semesterParam = $request->has('semester_id')
+            ? (string) $request->string('semester_id')
+            : ($activeSemester ? (string) $activeSemester->id : 'all');
+
+        $effectiveRequest->merge([
+            'academic_year_id' => $yearParam,
+            'semester_id' => $semesterParam,
+        ]);
+
+        $allFilteredGrades = GradeQueryBuilder::build($effectiveRequest)->get();
         $studentGroups = $allFilteredGrades
             ->groupBy(fn (Grade $g): string => "{$g->student_id}-{$g->semester_id}")
             ->map(function ($rows): array {
@@ -133,7 +149,7 @@ class GradeController extends Controller
             ->values();
 
         return Inertia::render('grades/index', [
-            'grades' => GradeQueryBuilder::build($request)->paginate(12)->withQueryString(),
+            'grades' => GradeQueryBuilder::build($effectiveRequest)->paginate(12)->withQueryString(),
             'studentGroups' => $studentGroups,
             'units' => $isFoundationAdmin ? MasterDataScope::accessibleUnits($user) : [],
             'classrooms' => $classrooms,
@@ -144,8 +160,8 @@ class GradeController extends Controller
                 'education_unit_id' => (string) $request->string('education_unit_id'),
                 'classroom_id' => (string) $request->string('classroom_id'),
                 'subject_id' => (string) $request->string('subject_id'),
-                'academic_year_id' => (string) $request->string('academic_year_id'),
-                'semester_id' => (string) $request->string('semester_id'),
+                'academic_year_id' => $yearParam,
+                'semester_id' => $semesterParam,
                 'pass_status' => (string) $request->string('pass_status'),
                 'sort_by' => (string) $request->string('sort_by', 'updated_at'),
                 'sort_dir' => (string) $request->string('sort_dir', 'desc'),

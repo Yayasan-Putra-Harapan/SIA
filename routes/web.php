@@ -312,6 +312,7 @@ Route::middleware(['auth'])->group(function () {
                 Route::get('evaluator/{evaluator}/input', [AhpController::class, 'input'])->name('input');
                 Route::post('evaluator/{evaluator}/simpan', [AhpController::class, 'store'])->name('store');
                 Route::put('kriteria/{criterion}', [AhpController::class, 'updateCriterion'])->name('criteria.update');
+                Route::post('sinkronkan-semester', [AhpController::class, 'syncSemesterRisk'])->name('sync-semester');
             });
         });
 
@@ -342,6 +343,7 @@ Route::middleware(['auth'])->group(function () {
         ->group(function () {
             Route::middleware(['role:admin_yayasan,admin_sekolah'])->group(function () {
                 Route::get('/', [AlumniManagementController::class, 'index'])->name('index');
+                Route::post('sinkronkan-mdm', [AlumniManagementController::class, 'syncMdm'])->name('sync-mdm');
                 Route::get('tambah', [AlumniManagementController::class, 'create'])->name('create');
                 Route::post('/', [AlumniManagementController::class, 'store'])->name('store');
                 Route::post('konversi-siswa/{student}', [AlumniManagementController::class, 'convertStudent'])->name('convert-student');

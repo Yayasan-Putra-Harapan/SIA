@@ -20,7 +20,7 @@ class DashboardController extends Controller
 {
     public function index(Request $request): Response
     {
-        $alumnus = $request->user()->alumnus?->load([
+        $alumnus = $request->user()->resolveAlumnus()?->load([
             'educationUnit:id,code,name',
             'user:id,name,username,email,is_active',
         ]);
@@ -123,7 +123,7 @@ class DashboardController extends Controller
 
     public function editProfile(Request $request): Response
     {
-        $alumnus = $request->user()->alumnus?->load([
+        $alumnus = $request->user()->resolveAlumnus()?->load([
             'educationUnit:id,code,name',
             'user:id,name,username,email,is_active',
             'profileChangeRequests',
@@ -143,7 +143,7 @@ class DashboardController extends Controller
     public function updateProfile(AlumniProfileUpdateRequest $request): RedirectResponse
     {
         $user = $request->user();
-        $alumnus = $user->alumnus;
+        $alumnus = $user->resolveAlumnus();
 
         if ($alumnus === null) {
             abort(403, 'Profil alumni tidak ditemukan.');
@@ -164,7 +164,7 @@ class DashboardController extends Controller
                 'institution_name' => $validated['institution_name'] ?? $alumnus->institution_name,
             ]);
 
-            if ($user->email !== $nextEmail) {
+            if ($user->email !== $nextEmail && $user->master_data_id === null && ! app(\App\Services\MasterData\MdmRepository::class)->isLiveMode()) {
                 $user->update(['email' => $nextEmail]);
             }
         });
@@ -174,7 +174,7 @@ class DashboardController extends Controller
 
     public function requestProfileChange(Request $request): RedirectResponse
     {
-        $alumnus = $request->user()->alumnus;
+        $alumnus = $request->user()->resolveAlumnus();
 
         if ($alumnus === null) {
             abort(403, 'Profil alumni tidak ditemukan.');

@@ -152,38 +152,46 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
     }, {});
 
     let runningNumber = 1;
+    const isDense = subjects.length >= 9 || tpl.show_grade_description || extracurriculars.length >= 3;
+    const isVeryDense = subjects.length >= 13;
+    const cellPad = isVeryDense ? 'px-1.5 py-0.5' : isDense ? 'px-1.5 py-0.5' : 'px-2 py-1';
+    const tableText = isVeryDense ? 'text-[10px] leading-tight' : isDense ? 'text-[10.5px] leading-snug' : 'text-[11px]';
+    const sectionGap = isVeryDense ? 'space-y-2' : isDense ? 'space-y-2.5' : 'space-y-3';
+    const sigGap = isVeryDense ? 'h-8 print:h-8' : isDense ? 'h-10 print:h-9' : 'h-12 print:h-10';
 
     return (
-        <article className="mx-auto flex w-full max-w-[210mm] flex-col justify-between rounded-lg border border-slate-300 bg-white p-5 text-[#0F2D4A] shadow-[0_10px_30px_rgba(15,45,74,0.08)] sm:p-8 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
-            <div className="space-y-3">
-                {/* Kop Rapor */}
-                <div className="flex items-center justify-between gap-3 border-b-2 border-[#12618F] pb-2.5">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center sm:h-14 sm:w-14">
-                        <img
-                            src={tpl.logo_path || '/images/logo.png'}
-                            alt="Logo Yayasan Pendidikan Putra Harapan"
-                            className="h-12 w-12 object-contain sm:h-14 sm:w-14"
-                        />
+        <>
+            <style>{'@media print { @page { size: A4 portrait; margin: 8mm; } }'}</style>
+            <article className="mx-auto flex w-full max-w-[210mm] flex-col justify-between rounded-lg border border-black bg-white p-5 text-black shadow-[0_8px_24px_rgba(0,0,0,0.08)] sm:p-6 print:max-w-none print:break-inside-avoid print:rounded-none print:border-0 print:p-0 print:shadow-none">
+                <div className={sectionGap}>
+                    {/* Kop Rapor */}
+                    <div className="flex items-center justify-between gap-3 border-b-2 border-black pb-2">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center sm:h-12 sm:w-12">
+                            <img
+                                src={tpl.logo_path || '/images/logo.png'}
+                                alt="Logo Yayasan Pendidikan Putra Harapan"
+                                className="h-11 w-11 object-contain sm:h-12 sm:w-12"
+                            />
+                        </div>
+                        <div className="flex-1 text-center">
+                            <p className="text-[10px] font-bold tracking-wider text-black uppercase">
+                                {tpl.foundation_name}
+                            </p>
+                            <h2 className="text-sm font-bold text-black sm:text-base">{tpl.school_name}</h2>
+                            <p className="text-[10px] text-neutral-700">
+                                {tpl.school_address}
+                                {tpl.school_phone ? ` • Telp. ${tpl.school_phone}` : ''}
+                            </p>
+                        </div>
+                        <div className="hidden w-11 shrink-0 sm:block sm:w-12" aria-hidden="true" />
                     </div>
-                    <div className="flex-1 text-center">
-                        <p className="text-[10px] font-bold tracking-wider text-[#12618F] uppercase">
-                            {tpl.foundation_name}
-                        </p>
-                        <h2 className="text-sm font-bold text-[#0F2D4A] sm:text-base">{tpl.school_name}</h2>
-                        <p className="text-[10px] text-slate-600">
-                            {tpl.school_address}
-                            {tpl.school_phone ? ` • Telp. ${tpl.school_phone}` : ''}
-                        </p>
-                    </div>
-                    <div className="hidden w-12 shrink-0 sm:block sm:w-14" aria-hidden="true" />
-                </div>
 
                 {/* Judul Rapor */}
-                <div className="rounded border border-[#08A9E8] bg-[#DDF4FF] px-3 py-1.5 text-center">
-                    <h3 className="text-xs font-bold tracking-wide text-[#12618F] uppercase sm:text-sm">
+                <div className="rounded border border-black bg-neutral-100 px-3 py-1.5 text-center">
+                    <h3 className="text-xs font-bold tracking-wide text-black uppercase sm:text-sm">
                         {tpl.report_title}
                     </h3>
-                    <p className="text-[10px] font-medium text-[#0F2D4A]">
+                    <p className="text-[10px] font-medium text-black">
                         {tpl.subtitle ? `${tpl.subtitle} • ` : ''}
                         Tahun Akademik {period.academic_year_name} • {period.semester_name}
                     </p>
@@ -191,60 +199,60 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
 
                 {/* Identitas Peserta Didik */}
                 <div>
-                    <h4 className="mb-1.5 border-l-3 border-[#08A9E8] pl-2 text-[11px] font-bold tracking-wider text-[#12618F] uppercase">
+                    <h4 className="mb-1.5 border-l-3 border-black pl-2 text-[11px] font-bold tracking-wider text-black uppercase">
                         Identitas Peserta Didik
                     </h4>
                     <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-[11px]">
+                        <table className={`w-full border-collapse ${tableText}`}>
                             <tbody>
-                                <tr className="border-b border-slate-200">
-                                    <td className="w-[17%] py-1 font-semibold text-slate-600">Nama Lengkap</td>
-                                    <td className="w-[2%] py-1 text-slate-500">:</td>
-                                    <td className="w-[31%] py-1 font-bold text-[#0F2D4A]">{stu.full_name}</td>
-                                    <td className="w-[17%] py-1 font-semibold text-slate-600">Nama Sekolah</td>
-                                    <td className="w-[2%] py-1 text-slate-500">:</td>
+                                <tr className="border-b border-neutral-400">
+                                    <td className="w-[17%] py-1 font-semibold text-neutral-700">Nama Lengkap</td>
+                                    <td className="w-[2%] py-1 text-neutral-700">:</td>
+                                    <td className="w-[31%] py-1 font-bold text-black">{stu.full_name}</td>
+                                    <td className="w-[17%] py-1 font-semibold text-neutral-700">Nama Sekolah</td>
+                                    <td className="w-[2%] py-1 text-neutral-700">:</td>
                                     <td className="w-[31%] py-1">{stu.school_name}</td>
                                 </tr>
-                                <tr className="border-b border-slate-200">
-                                    <td className="py-1 font-semibold text-slate-600">
+                                <tr className="border-b border-neutral-400">
+                                    <td className="py-1 font-semibold text-neutral-700">
                                         NIS {tpl.show_nisn ? '/ NISN' : ''}
                                     </td>
-                                    <td className="py-1 text-slate-500">:</td>
+                                    <td className="py-1 text-neutral-700">:</td>
                                     <td className="py-1">
                                         {stu.nis} {tpl.show_nisn ? `/ ${stu.nisn}` : ''}
                                     </td>
-                                    <td className="py-1 font-semibold text-slate-600">Kelas</td>
-                                    <td className="py-1 text-slate-500">:</td>
-                                    <td className="py-1 font-bold text-[#0F2D4A]">{stu.classroom_name}</td>
+                                    <td className="py-1 font-semibold text-neutral-700">Kelas</td>
+                                    <td className="py-1 text-neutral-700">:</td>
+                                    <td className="py-1 font-bold text-black">{stu.classroom_name}</td>
                                 </tr>
                                 {(tpl.show_birth_info || tpl.show_phase) && (
-                                    <tr className="border-b border-slate-200">
-                                        <td className="py-1 font-semibold text-slate-600">
+                                    <tr className="border-b border-neutral-400">
+                                        <td className="py-1 font-semibold text-neutral-700">
                                             {tpl.show_birth_info ? 'Tempat, Tgl Lahir' : ''}
                                         </td>
-                                        <td className="py-1 text-slate-500">{tpl.show_birth_info ? ':' : ''}</td>
+                                        <td className="py-1 text-neutral-700">{tpl.show_birth_info ? ':' : ''}</td>
                                         <td className="py-1">{tpl.show_birth_info ? stu.birth_info : ''}</td>
-                                        <td className="py-1 font-semibold text-slate-600">
+                                        <td className="py-1 font-semibold text-neutral-700">
                                             {tpl.show_phase ? 'Fase / Tingkat' : ''}
                                         </td>
-                                        <td className="py-1 text-slate-500">{tpl.show_phase ? ':' : ''}</td>
+                                        <td className="py-1 text-neutral-700">{tpl.show_phase ? ':' : ''}</td>
                                         <td className="py-1">{tpl.show_phase ? stu.phase_label : ''}</td>
                                     </tr>
                                 )}
-                                <tr className="border-b border-slate-200">
-                                    <td className="py-1 font-semibold text-slate-600">
+                                <tr className="border-b border-neutral-400">
+                                    <td className="py-1 font-semibold text-neutral-700">
                                         {tpl.show_gender ? 'Jenis Kelamin' : ''}
                                     </td>
-                                    <td className="py-1 text-slate-500">{tpl.show_gender ? ':' : ''}</td>
+                                    <td className="py-1 text-neutral-700">{tpl.show_gender ? ':' : ''}</td>
                                     <td className="py-1">{tpl.show_gender ? stu.gender_label : ''}</td>
-                                    <td className="py-1 font-semibold text-slate-600">Wali Kelas</td>
-                                    <td className="py-1 text-slate-500">:</td>
+                                    <td className="py-1 font-semibold text-neutral-700">Wali Kelas</td>
+                                    <td className="py-1 text-neutral-700">:</td>
                                     <td className="py-1">{stu.homeroom_teacher_name}</td>
                                 </tr>
                                 {tpl.show_student_address && (
-                                    <tr className="border-b border-slate-200">
-                                        <td className="py-1 font-semibold text-slate-600">Alamat Siswa</td>
-                                        <td className="py-1 text-slate-500">:</td>
+                                    <tr className="border-b border-neutral-400">
+                                        <td className="py-1 font-semibold text-neutral-700">Alamat Siswa</td>
+                                        <td className="py-1 text-neutral-700">:</td>
                                         <td className="py-1" colSpan={4}>
                                             {stu.address}
                                         </td>
@@ -257,30 +265,30 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
 
                 {/* Hasil Belajar Akademik */}
                 <div>
-                    <h4 className="mb-1.5 border-l-3 border-[#08A9E8] pl-2 text-[11px] font-bold tracking-wider text-[#12618F] uppercase">
+                    <h4 className="mb-1.5 border-l-3 border-black pl-2 text-[11px] font-bold tracking-wider text-black uppercase">
                         Hasil Belajar Akademik
                     </h4>
                     <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-[11px]">
+                        <table className={`w-full border-collapse ${tableText}`}>
                             <thead>
-                                <tr className="bg-[#DDF4FF] text-[#12618F]">
-                                    <th className="w-8 border border-slate-400 px-1.5 py-1 text-center font-bold">No.</th>
-                                    <th className="border border-slate-400 px-2 py-1 text-left font-bold">
+                                <tr className="bg-neutral-100 text-black">
+                                    <th className="w-8 border border-black px-1.5 py-1 text-center font-bold">No.</th>
+                                    <th className="border border-black px-2 py-1 text-left font-bold">
                                         Mata Pelajaran
                                     </th>
-                                    <th className="w-16 border border-slate-400 px-1.5 py-1 text-center font-bold">
+                                    <th className="w-16 border border-black px-1.5 py-1 text-center font-bold">
                                         Nilai
                                     </th>
-                                    <th className="w-14 border border-slate-400 px-1.5 py-1 text-center font-bold">
+                                    <th className="w-14 border border-black px-1.5 py-1 text-center font-bold">
                                         KKM
                                     </th>
                                     {tpl.show_predicate && (
-                                        <th className="w-16 border border-slate-400 px-1.5 py-1 text-center font-bold">
+                                        <th className="w-16 border border-black px-1.5 py-1 text-center font-bold">
                                             Predikat
                                         </th>
                                     )}
                                     {tpl.show_grade_description && (
-                                        <th className="border border-slate-400 px-2 py-1 text-left font-bold">
+                                        <th className="border border-black px-2 py-1 text-left font-bold">
                                             Deskripsi Capaian Pembelajaran
                                         </th>
                                     )}
@@ -291,7 +299,7 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                                     <tr>
                                         <td
                                             colSpan={colCount}
-                                            className="border border-slate-300 px-2 py-3 text-center text-slate-500 italic"
+                                            className="border border-black px-2 py-3 text-center text-neutral-700 italic"
                                         >
                                             Belum ada daftar mata pelajaran yang terdaftar pada kelas dan unit ini.
                                         </td>
@@ -299,46 +307,46 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                                 ) : tpl.show_subject_groups ? (
                                     Object.entries(groupedMap).map(([groupName, groupItems]) => (
                                         <Fragment key={groupName}>
-                                            <tr className="bg-[#EDF8FF] font-bold text-[#12618F]">
-                                                <td colSpan={colCount} className="border border-slate-300 px-2 py-1">
+                                             <tr className="bg-neutral-100 font-bold text-black">
+                                                <td colSpan={colCount} className={`border border-black ${cellPad}`}>
                                                     {groupName}
                                                 </td>
                                             </tr>
                                             {groupItems.map((sub) => {
                                                 const no = runningNumber++;
                                                 return (
-                                                    <tr key={sub.subject_id} className="even:bg-[#F8FCFF]">
-                                                        <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                                    <tr key={sub.subject_id} className="even:bg-white">
+                                                        <td className={`border border-black text-center ${cellPad}`}>
                                                             {no}
                                                         </td>
-                                                        <td className="border border-slate-300 px-2 py-1 font-semibold">
+                                                        <td className={`border border-black font-semibold ${cellPad}`}>
                                                             {sub.name}
                                                         </td>
-                                                        <td className="border border-slate-300 px-1.5 py-1 text-center font-bold">
+                                                        <td className={`border border-black text-center font-bold ${cellPad}`}>
                                                             {sub.final_score !== null ? (
                                                                 sub.final_score.toFixed(2)
                                                             ) : (
-                                                                <span className="font-normal text-slate-400 italic">
+                                                                <span className="font-normal text-neutral-600 italic">
                                                                     Belum Diinput
                                                                 </span>
                                                             )}
                                                         </td>
-                                                        <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                                        <td className="border border-black px-1.5 py-1 text-center">
                                                             {sub.kkm.toFixed(2)}
                                                         </td>
                                                         {tpl.show_predicate && (
-                                                            <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                                            <td className="border border-black px-1.5 py-1 text-center">
                                                                 {sub.predicate_grade ? (
-                                                                    <span className="inline-block rounded border border-[#08A9E8] bg-[#DDF4FF] px-1.5 py-0.5 text-[10px] font-bold text-[#12618F]">
+                                                                    <span className="inline-block rounded border border-black bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-black">
                                                                         {sub.predicate_grade}
                                                                     </span>
                                                                 ) : (
-                                                                    <span className="text-slate-400">-</span>
+                                                                    <span className="text-neutral-600">-</span>
                                                                 )}
                                                             </td>
                                                         )}
                                                         {tpl.show_grade_description && (
-                                                            <td className="border border-slate-300 px-2 py-1 text-slate-700">
+                                                            <td className="border border-black px-2 py-1 text-slate-700">
                                                                 {sub.description || '-'}
                                                             </td>
                                                         )}
@@ -349,38 +357,38 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                                     ))
                                 ) : (
                                     subjects.map((sub, idx) => (
-                                        <tr key={sub.subject_id} className="even:bg-[#F8FCFF]">
-                                            <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                        <tr key={sub.subject_id} className="even:bg-white">
+                                            <td className="border border-black px-1.5 py-1 text-center">
                                                 {idx + 1}
                                             </td>
-                                            <td className="border border-slate-300 px-2 py-1 font-semibold">
+                                            <td className="border border-black px-2 py-1 font-semibold">
                                                 {sub.name}
                                             </td>
-                                            <td className="border border-slate-300 px-1.5 py-1 text-center font-bold">
+                                            <td className="border border-black px-1.5 py-1 text-center font-bold">
                                                 {sub.final_score !== null ? (
                                                     sub.final_score.toFixed(2)
                                                 ) : (
-                                                    <span className="font-normal text-slate-400 italic">
+                                                    <span className="font-normal text-neutral-600 italic">
                                                         Belum Diinput
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                            <td className="border border-black px-1.5 py-1 text-center">
                                                 {sub.kkm.toFixed(2)}
                                             </td>
                                             {tpl.show_predicate && (
-                                                <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                                <td className="border border-black px-1.5 py-1 text-center">
                                                     {sub.predicate_grade ? (
-                                                        <span className="inline-block rounded border border-[#08A9E8] bg-[#DDF4FF] px-1.5 py-0.5 text-[10px] font-bold text-[#12618F]">
+                                                        <span className="inline-block rounded border border-black bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-black">
                                                             {sub.predicate_grade}
                                                         </span>
                                                     ) : (
-                                                        <span className="text-slate-400">-</span>
+                                                        <span className="text-neutral-600">-</span>
                                                     )}
                                                 </td>
                                             )}
                                             {tpl.show_grade_description && (
-                                                <td className="border border-slate-300 px-2 py-1 text-slate-700">
+                                                <td className="border border-black px-2 py-1 text-slate-700">
                                                     {sub.description || '-'}
                                                 </td>
                                             )}
@@ -391,7 +399,7 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                         </table>
                     </div>
 
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-slate-300 bg-[#F4FAFD] px-2.5 py-1 text-[11px]">
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-black bg-neutral-50 px-2.5 py-1 text-[11px]">
                         <span>
                             <strong>Ringkasan:</strong> {summary.graded_subjects}/{summary.total_subjects} mapel dinilai
                             • {summary.passed_count} tuntas KKM
@@ -408,23 +416,23 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-12 print:grid-cols-12">
                         {tpl.show_extracurricular && (
                             <div className={tpl.show_attendance ? 'md:col-span-7 print:col-span-7' : 'md:col-span-12'}>
-                                <h4 className="mb-1.5 border-l-3 border-[#08A9E8] pl-2 text-[11px] font-bold tracking-wider text-[#12618F] uppercase">
+                                <h4 className="mb-1.5 border-l-3 border-black pl-2 text-[11px] font-bold tracking-wider text-black uppercase">
                                     Kegiatan Ekstrakurikuler
                                 </h4>
                                 <div className="overflow-x-auto">
                                     <table className="w-full border-collapse text-[11px]">
                                         <thead>
-                                            <tr className="bg-[#DDF4FF] text-[#12618F]">
-                                                <th className="w-8 border border-slate-400 px-1.5 py-1 text-center font-bold">
+                                            <tr className="bg-neutral-100 text-black">
+                                                <th className="w-8 border border-black px-1.5 py-1 text-center font-bold">
                                                     No
                                                 </th>
-                                                <th className="border border-slate-400 px-2 py-1 text-left font-bold">
+                                                <th className="border border-black px-2 py-1 text-left font-bold">
                                                     Kegiatan
                                                 </th>
-                                                <th className="w-20 border border-slate-400 px-1.5 py-1 text-center font-bold">
+                                                <th className="w-20 border border-black px-1.5 py-1 text-center font-bold">
                                                     Predikat
                                                 </th>
-                                                <th className="border border-slate-400 px-2 py-1 text-left font-bold">
+                                                <th className="border border-black px-2 py-1 text-left font-bold">
                                                     Keterangan &amp; Pembina
                                                 </th>
                                             </tr>
@@ -434,28 +442,28 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                                                 <tr>
                                                     <td
                                                         colSpan={4}
-                                                        className="border border-slate-300 px-2 py-2.5 text-center text-slate-500 italic"
+                                                        className="border border-black px-2 py-2.5 text-center text-neutral-700 italic"
                                                     >
                                                         Belum ada ekstrakurikuler yang diikuti.
                                                     </td>
                                                 </tr>
                                             ) : (
                                                 extracurriculars.map((ext, idx) => (
-                                                    <tr key={ext.id} className="even:bg-[#F8FCFF]">
-                                                        <td className="border border-slate-300 px-1.5 py-1 text-center">
+                                                    <tr key={ext.id} className="even:bg-white">
+                                                        <td className="border border-black px-1.5 py-1 text-center">
                                                             {idx + 1}
                                                         </td>
-                                                        <td className="border border-slate-300 px-2 py-1 font-semibold">
+                                                        <td className="border border-black px-2 py-1 font-semibold">
                                                             {ext.name}
                                                         </td>
-                                                        <td className="border border-slate-300 px-1.5 py-1 text-center font-semibold">
+                                                        <td className="border border-black px-1.5 py-1 text-center font-semibold">
                                                             {ext.predicate}
                                                         </td>
-                                                        <td className="border border-slate-300 px-2 py-1">
+                                                        <td className="border border-black px-2 py-1">
                                                             {ext.description !== '-'
                                                                 ? ext.description
                                                                 : ext.participation_note}{' '}
-                                                            <span className="text-slate-500">({ext.coach_name})</span>
+                                                            <span className="text-neutral-700">({ext.coach_name})</span>
                                                         </td>
                                                     </tr>
                                                 ))
@@ -472,51 +480,51 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                                     tpl.show_extracurricular ? 'md:col-span-5 print:col-span-5' : 'md:col-span-12'
                                 }
                             >
-                                <h4 className="mb-1.5 border-l-3 border-[#08A9E8] pl-2 text-[11px] font-bold tracking-wider text-[#12618F] uppercase">
+                                <h4 className="mb-1.5 border-l-3 border-black pl-2 text-[11px] font-bold tracking-wider text-black uppercase">
                                     Rekapitulasi Kehadiran
                                 </h4>
                                 {!attendance.has_data ? (
-                                    <div className="rounded border border-slate-300 bg-slate-50 px-2.5 py-2 text-[11px] text-slate-500 italic">
+                                    <div className="rounded border border-black bg-neutral-50 px-2.5 py-2 text-[11px] text-neutral-700 italic">
                                         Data absensi semester ini belum tersedia.
                                     </div>
                                 ) : (
                                     <table className="w-full border-collapse text-[11px]">
                                         <thead>
-                                            <tr className="bg-[#DDF4FF] text-[#12618F]">
-                                                <th className="border border-slate-400 px-2 py-1 text-left font-bold">
+                                            <tr className="bg-neutral-100 text-black">
+                                                <th className="border border-black px-2 py-1 text-left font-bold">
                                                     Keterangan
                                                 </th>
-                                                <th className="w-28 border border-slate-400 px-2 py-1 text-center font-bold">
+                                                <th className="w-28 border border-black px-2 py-1 text-center font-bold">
                                                     Jumlah
                                                 </th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             <tr>
-                                                <td className="border border-slate-300 px-2 py-1">Sakit</td>
-                                                <td className="border border-slate-300 px-2 py-1 text-center">
+                                                <td className="border border-black px-2 py-1">Sakit</td>
+                                                <td className="border border-black px-2 py-1 text-center">
                                                     {attendance.sakit_count} hari
                                                 </td>
                                             </tr>
                                             <tr>
-                                                <td className="border border-slate-300 px-2 py-1">Izin</td>
-                                                <td className="border border-slate-300 px-2 py-1 text-center">
+                                                <td className="border border-black px-2 py-1">Izin</td>
+                                                <td className="border border-black px-2 py-1 text-center">
                                                     {attendance.izin_count} hari
                                                 </td>
                                             </tr>
                                             <tr>
-                                                <td className="border border-slate-300 px-2 py-1">
+                                                <td className="border border-black px-2 py-1">
                                                     Tanpa Keterangan (Alpa)
                                                 </td>
-                                                <td className="border border-slate-300 px-2 py-1 text-center">
+                                                <td className="border border-black px-2 py-1 text-center">
                                                     {attendance.alpa_count} hari
                                                 </td>
                                             </tr>
                                             <tr>
-                                                <td className="border border-slate-300 px-2 py-1">
+                                                <td className="border border-black px-2 py-1">
                                                     <strong>Total Hadir</strong> ({attendance.valid_days_count} hr)
                                                 </td>
-                                                <td className="border border-slate-300 px-2 py-1 text-center font-bold text-[#12618F]">
+                                                <td className="border border-black px-2 py-1 text-center font-bold text-black">
                                                     {attendance.hadir_count} ({attendance.attendance_percentage ?? '-'}%)
                                                 </td>
                                             </tr>
@@ -531,22 +539,22 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                 {/* Catatan Wali Kelas & Keputusan */}
                 {tpl.show_homeroom_notes && (
                     <div>
-                        <h4 className="mb-1 border-l-3 border-[#08A9E8] pl-2 text-[11px] font-bold tracking-wider text-[#12618F] uppercase">
+                        <h4 className="mb-1 border-l-3 border-black pl-2 text-[11px] font-bold tracking-wider text-black uppercase">
                             Catatan Wali Kelas
                         </h4>
-                        <div className="space-y-1 rounded border border-slate-300 bg-white px-2.5 py-2 text-[11px]">
+                        <div className="space-y-1 rounded border border-black bg-white px-2.5 py-2 text-[11px]">
                             {notes.homeroom_notes ? (
-                                <p className="whitespace-pre-line text-[#0F2D4A]">{notes.homeroom_notes}</p>
+                                <p className="whitespace-pre-line text-black">{notes.homeroom_notes}</p>
                             ) : (
-                                <p className="text-slate-400 italic">Belum diisi oleh wali kelas.</p>
+                                <p className="text-neutral-600 italic">Belum diisi oleh wali kelas.</p>
                             )}
                             {notes.homeroom_recommendation && (
-                                <p className="text-[#0F2D4A]">
+                                <p className="text-black">
                                     <strong>Saran / Arahan:</strong> {notes.homeroom_recommendation}
                                 </p>
                             )}
                             {notes.other_notes && (
-                                <p className="text-[#0F2D4A]">
+                                <p className="text-black">
                                     <strong>Catatan Tambahan:</strong> {notes.other_notes}
                                 </p>
                             )}
@@ -555,10 +563,10 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                 )}
 
                 {tpl.show_promotion_decision && (
-                    <div className="rounded border border-slate-300 bg-[#F4FAFD] px-2.5 py-1.5 text-[11px]">
+                    <div className="rounded border border-black bg-neutral-50 px-2.5 py-1.5 text-[11px]">
                         <strong>Keputusan Sekolah: </strong>
                         {promotion.status === 'belum_ditetapkan' ? (
-                            <span className="text-slate-500 italic">
+                            <span className="text-neutral-700 italic">
                                 Belum ditetapkan oleh pihak sekolah yang berwenang.
                             </span>
                         ) : (
@@ -571,12 +579,12 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                 )}
 
                 {/* Pengesahan 3 Kolom dalam 1 Halaman */}
-                <div className="grid grid-cols-1 gap-4 pt-3 text-center text-[11px] sm:grid-cols-3 print:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 pt-2 text-center text-[11px] sm:grid-cols-3 print:break-inside-avoid print:grid-cols-3">
                     {tpl.show_parent_signature ? (
                         <div>
                             <p>Mengetahui,</p>
                             <p>Orang Tua / Wali</p>
-                            <div className="h-12" />
+                            <div className={sigGap} />
                             <p className="font-bold underline">
                                 {stu.guardian_name || '..............................'}
                             </p>
@@ -588,7 +596,7 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                     <div>
                         <p className="hidden sm:block">&nbsp;</p>
                         <p>Wali Kelas {stu.classroom_name}</p>
-                        <div className="h-12" />
+                        <div className={sigGap} />
                         <p className="font-bold underline">{stu.homeroom_teacher_name}</p>
                     </div>
 
@@ -597,14 +605,14 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                             {tpl.issue_place}, {tpl.issue_date}
                         </p>
                         <p>Kepala Sekolah</p>
-                        <div className="h-12" />
+                        <div className={sigGap} />
                         <p className="font-bold underline">{tpl.principal_name}</p>
-                        {tpl.principal_nip && <p className="text-[10px] text-slate-600">NIP. {tpl.principal_nip}</p>}
+                        {tpl.principal_nip && <p className="text-[10px] text-neutral-700">NIP. {tpl.principal_nip}</p>}
                     </div>
                 </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 pt-1.5 text-[10px] text-slate-500">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black pt-1.5 text-[10px] text-neutral-700">
                 <span>
                     {tpl.school_name} • {period.academic_year_name} ({period.semester_name})
                 </span>
@@ -614,5 +622,6 @@ export function ReportCardDocument({ document }: { document: ReportCardDocumentD
                 <span>Halaman 1 dari 1</span>
             </div>
         </article>
+        </>
     );
 }

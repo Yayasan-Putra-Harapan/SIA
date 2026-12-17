@@ -189,6 +189,25 @@ class User extends Authenticatable
         return $this->student;
     }
 
+    public function resolveAlumnus(): ?Alumnus
+    {
+        if ($this->relationLoaded('alumnus')) {
+            $loaded = $this->getRelation('alumnus');
+            if ($loaded !== null) {
+                return $loaded;
+            }
+        }
+
+        $alumnus = Alumnus::query()->where('user_id', (int) $this->id)->first();
+        if ($alumnus === null && $this->hasRole(UserRole::ALUMNI) && app(MdmRepository::class)->isLiveMode()) {
+            $alumnus = app(\App\Services\AlumniMdmSyncService::class)->syncForUser($this);
+        }
+
+        $this->setRelation('alumnus', $alumnus);
+
+        return $alumnus;
+    }
+
     /**
      * @return Collection<int, TeacherAssignment>
      */

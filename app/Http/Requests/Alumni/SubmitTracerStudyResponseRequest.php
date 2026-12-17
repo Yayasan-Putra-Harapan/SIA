@@ -35,7 +35,7 @@ class SubmitTracerStudyResponseRequest extends FormRequest
             function (Validator $validator): void {
                 /** @var TracerStudyPeriod $period */
                 $period = $this->route('period');
-                $alumnus = $this->user()?->alumnus;
+                $alumnus = $this->user()?->resolveAlumnus();
 
                 if ($alumnus === null) {
                     return;

@@ -67,8 +67,23 @@ class AttendanceController extends Controller
         }
 
         $academicYears = $this->scopedAcademicYears($user, $isFoundationAdmin);
+        $activeYear = $academicYears->firstWhere('is_active', true) ?? $academicYears->first();
+        $activeSemester = $activeYear?->semesters->firstWhere('is_active', true) ?? $activeYear?->semesters->first();
 
-        $allAttendances = AttendanceQueryBuilder::build($request)->get();
+        $effectiveRequest = clone $request;
+        $yearParam = $request->has('academic_year_id')
+            ? (string) $request->string('academic_year_id')
+            : ($activeYear ? (string) $activeYear->id : 'all');
+        $semesterParam = $request->has('semester_id')
+            ? (string) $request->string('semester_id')
+            : ($activeSemester ? (string) $activeSemester->id : 'all');
+
+        $effectiveRequest->merge([
+            'academic_year_id' => $yearParam,
+            'semester_id' => $semesterParam,
+        ]);
+
+        $allAttendances = AttendanceQueryBuilder::build($effectiveRequest)->get();
         $studentGroups = $allAttendances
             ->groupBy('student_id')
             ->map(function ($rows): array {
@@ -104,7 +119,7 @@ class AttendanceController extends Controller
             ->values();
 
         return Inertia::render('attendance/index', [
-            'attendances' => AttendanceQueryBuilder::build($request)->paginate(15)->withQueryString(),
+            'attendances' => AttendanceQueryBuilder::build($effectiveRequest)->paginate(15)->withQueryString(),
             'studentGroups' => $studentGroups,
             'units' => $isFoundationAdmin ? MasterDataScope::accessibleUnits($user) : [],
             'classrooms' => $classrooms,
@@ -114,8 +129,8 @@ class AttendanceController extends Controller
                 'search' => (string) $request->string('search'),
                 'education_unit_id' => (string) $request->string('education_unit_id'),
                 'classroom_id' => (string) $request->string('classroom_id'),
-                'academic_year_id' => (string) $request->string('academic_year_id'),
-                'semester_id' => (string) $request->string('semester_id'),
+                'academic_year_id' => $yearParam,
+                'semester_id' => $semesterParam,
                 'status' => (string) $request->string('status'),
                 'date_from' => (string) $request->string('date_from'),
                 'date_to' => (string) $request->string('date_to'),

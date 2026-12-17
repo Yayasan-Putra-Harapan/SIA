@@ -13,7 +13,7 @@ class StudentSelfUpdateRequest extends FormRequest
 
         return $user !== null
             && $user->hasRole(UserRole::SISWA)
-            && $user->student !== null;
+            && $user->resolveStudent() !== null;
     }
 
     /**

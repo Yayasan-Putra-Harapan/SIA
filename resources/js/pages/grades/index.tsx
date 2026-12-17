@@ -1,3 +1,4 @@
+import { ClientPagination, useClientPagination } from '@/components/client-pagination';
 import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { Badge } from '@/components/ui/badge';
@@ -90,6 +91,7 @@ export default function GradesIndex({
     const [yearFilter, setYearFilter] = useState(filters.academic_year_id || 'all');
     const [semesterFilter, setSemesterFilter] = useState(filters.semester_id || 'all');
     const [passStatus, setPassStatus] = useState(filters.pass_status || 'all');
+    const gradePagination = useClientPagination(studentGroups, 12);
     const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>(() =>
         Object.fromEntries(studentGroups.slice(0, 2).map((group) => [group.group_key, true])),
     );
@@ -124,8 +126,8 @@ export default function GradesIndex({
             search: next.search || undefined,
             education_unit_id: next.education_unit_id !== 'all' ? next.education_unit_id : undefined,
             classroom_id: next.classroom_id !== 'all' ? next.classroom_id : undefined,
-            academic_year_id: next.academic_year_id !== 'all' ? next.academic_year_id : undefined,
-            semester_id: next.semester_id !== 'all' ? next.semester_id : undefined,
+            academic_year_id: next.academic_year_id || 'all',
+            semester_id: next.semester_id || 'all',
             pass_status: next.pass_status !== 'all' ? next.pass_status : undefined,
         };
     };
@@ -358,8 +360,9 @@ export default function GradesIndex({
                                 Belum ada nilai akademik yang tercatat sesuai filter yang dipilih.
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-                                {studentGroups.map((group) => {
+                            <>
+                                <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                                    {gradePagination.pageItems.map((group) => {
                                     const isOpen = Boolean(expandedKeys[group.group_key]);
                                     return (
                                         <div
@@ -462,8 +465,20 @@ export default function GradesIndex({
                                             </div>
                                         </div>
                                     );
-                                })}
-                            </div>
+                                    })}
+                                </div>
+                                <ClientPagination
+                                    page={gradePagination.page}
+                                    totalPages={gradePagination.totalPages}
+                                    totalItems={gradePagination.totalItems}
+                                    startItem={gradePagination.startItem}
+                                    endItem={gradePagination.endItem}
+                                    pageSize={gradePagination.pageSize}
+                                    onPageChange={gradePagination.setPage}
+                                    onPageSizeChange={gradePagination.setPageSize}
+                                    unitLabel="siswa"
+                                />
+                            </>
                         )}
                     </CardContent>
                 </Card>

@@ -21,7 +21,7 @@ class LegalizationController extends Controller
 {
     public function index(Request $request): Response
     {
-        $alumnus = $request->user()->alumnus;
+        $alumnus = $request->user()->resolveAlumnus();
 
         if ($alumnus === null) {
             abort(403, 'Profil alumni tidak ditemukan.');
@@ -55,7 +55,7 @@ class LegalizationController extends Controller
     {
         $validated = $request->validated();
         $user = $request->user();
-        $alumnus = $user->alumnus;
+        $alumnus = $user->resolveAlumnus();
 
         $supportingPath = null;
         $supportingName = null;

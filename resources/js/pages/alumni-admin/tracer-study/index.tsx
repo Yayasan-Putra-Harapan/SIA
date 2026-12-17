@@ -1,3 +1,4 @@
+import { RoleHeroBanner } from '@/components/dashboard/role-ui';
 import { FlashBanner } from '@/components/master-data/flash-banner';
 import { PaginationBar } from '@/components/master-data/pagination-bar';
 import { Badge } from '@/components/ui/badge';
@@ -7,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import AppLayout from '@/layouts/app-layout';
 import { type BreadcrumbItem, type PaginatedData } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
-import { BarChart3, ClipboardList, Plus, Power } from 'lucide-react';
+import { BarChart3, ClipboardList, Download, Plus, Power } from 'lucide-react';
 
 interface PeriodRow {
     id: number;
@@ -41,28 +42,29 @@ export default function TracerStudyAdminIndex({
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <FlashBanner />
 
-                <div className="flex flex-col justify-between gap-4 rounded-2xl border border-sky-100 bg-gradient-to-r from-sky-50 via-white to-sky-50/70 p-6 shadow-xs md:flex-row md:items-center dark:border-sky-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/30">
-                    <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300">
-                            <ClipboardList className="h-5 w-5" />
-                            <span className="text-xs font-semibold uppercase tracking-wider">Tracer Study Alumni</span>
-                        </div>
-                        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                            Periode &amp; Rekap Tracer Study
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Kelola kuesioner penelusuran lulusan, tentukan angkatan sasaran, dan pantau hasil respons.
-                        </p>
-                    </div>
-                    {canManage && (
-                        <Button asChild className="bg-sky-600 text-white hover:bg-sky-700">
-                            <Link href={route('alumni-admin.tracer.create')}>
-                                <Plus className="mr-2 h-4 w-4" />
-                                Buat Periode Baru
-                            </Link>
-                        </Button>
-                    )}
-                </div>
+                <RoleHeroBanner
+                    badges={
+                        <Badge className="flex items-center gap-1.5 border-0 bg-white/20 text-white backdrop-blur-xs">
+                            <ClipboardList className="h-3.5 w-3.5" />
+                            <span>Tracer Study Alumni</span>
+                        </Badge>
+                    }
+                    title="Periode, Isian &amp; Rekap Tracer Study"
+                    description="Kelola pertanyaan kuesioner penelusuran lulusan, lihat isian jawaban alumni, dan unduh hasil dalam format CSV."
+                    actions={
+                        canManage ? (
+                            <Button
+                                asChild
+                                className="w-full rounded-xl border border-white/25 bg-[#08A9E8] text-white shadow-sm hover:bg-[#0694cc] sm:w-auto"
+                            >
+                                <Link href={route('alumni-admin.tracer.create')}>
+                                    <Plus className="mr-2 h-4 w-4" />
+                                    Buat Periode Baru
+                                </Link>
+                            </Button>
+                        ) : undefined
+                    }
+                />
 
                 <Card className="rounded-xl border-sky-100 shadow-xs dark:border-sky-900/50">
                     <CardHeader className="pb-3">
@@ -117,11 +119,17 @@ export default function TracerStudyAdminIndex({
                                                 </TableCell>
                                                 <TableCell className="text-right">
                                                     <div className="flex justify-end gap-1">
-                                                        <Button asChild size="sm" variant="ghost">
+                                                        <Button asChild size="sm" variant="outline" className="h-8 px-2.5 text-xs">
                                                             <Link href={route('alumni-admin.tracer.show', row.id)}>
-                                                                <BarChart3 className="mr-1 h-4 w-4 text-sky-600" />
-                                                                Rekap
+                                                                <BarChart3 className="mr-1 h-3.5 w-3.5 text-[#08A9E8]" />
+                                                                Isian &amp; Rekap
                                                             </Link>
+                                                        </Button>
+                                                        <Button asChild size="sm" variant="outline" className="h-8 px-2.5 text-xs">
+                                                            <a href={route('alumni-admin.tracer.show', { period: row.id, export: 'csv' })}>
+                                                                <Download className="mr-1 h-3.5 w-3.5 text-emerald-600" />
+                                                                CSV
+                                                            </a>
                                                         </Button>
                                                         {canManage && (
                                                             <Button

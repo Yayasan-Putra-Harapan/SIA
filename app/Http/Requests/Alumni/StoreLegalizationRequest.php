@@ -31,7 +31,7 @@ class StoreLegalizationRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
-                if ($this->user()?->alumnus?->education_unit_id === null) {
+                if ($this->user()?->resolveAlumnus()?->education_unit_id === null) {
                     $validator->errors()->add('document_type_id', 'Unit pendidikan asal alumni belum lengkap. Hubungi admin untuk melengkapi data unit asal.');
 
                     return;

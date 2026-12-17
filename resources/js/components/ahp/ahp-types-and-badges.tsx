@@ -63,6 +63,7 @@ export interface AhpEvaluatorItem {
     assessments_count?: number;
     education_unit?: { id: number; code: string; name: string; level: string } | null;
     current_assessment?: AhpAssessmentItem | null;
+    assessments?: AhpAssessmentItem[];
 }
 
 export function AhpConsistencyBadge({ isConsistent }: { isConsistent: boolean | null | undefined }) {

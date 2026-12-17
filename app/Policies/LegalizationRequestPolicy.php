@@ -36,7 +36,7 @@ class LegalizationRequestPolicy
 
     public function create(User $user): bool
     {
-        return $user->hasRole(UserRole::ALUMNI) && $user->alumnus !== null;
+        return $user->hasRole(UserRole::ALUMNI) && $user->resolveAlumnus() !== null;
     }
 
     public function process(User $user, LegalizationRequest $legalizationRequest): bool
